@@ -1,5 +1,9 @@
 name = "amatexglobal--live"
 main = "worker-v2.js"
 compatibility_date = "2026-12-13"
-
 workers_dev = true
+
+[assets]
+directory = "."
+binding = "ASSETS"
+run_worker_first = true
