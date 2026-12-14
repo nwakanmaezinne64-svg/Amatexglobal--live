@@ -105,7 +105,18 @@ export default {
 
     const url = new URL(request.url);
 
-    if (url.pathname === "/health" && request.method === "GET") {
+    if (url.pathname === "if (url.pathname === "/health" && request.method === "GET") {
+  return json({
+    service: "AmatexGlobal Live",
+    platform: "iTUBE",
+    status: "online",
+    checks: {
+      urlPresent: Boolean(env.LIVEKIT_URL),
+      apiKeyPresent: Boolean(env.LIVEKIT_API_KEY),
+      apiSecretPresent: Boolean(env.LIVEKIT_API_SECRET)
+    }
+  }, 200, cors);
+}
       return json({
         service: "AmatexGlobal Live",
         platform: "iTUBE",
