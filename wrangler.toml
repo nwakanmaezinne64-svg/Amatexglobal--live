@@ -1,5 +1,5 @@
 name = "amatexglobal--live"
-main = "worker.js"
+main = "worker-v2.js"
 compatibility_date = "2026-12-13"
 
 workers_dev = true
