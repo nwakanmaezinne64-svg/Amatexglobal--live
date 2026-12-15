@@ -1,357 +1,207 @@
-
 <!DOCTYPE html>
 <html lang="en">
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#071426">
 <title>AmatexGlobal Live | iTUBE</title>
 <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
-
 <style>
+:root{--bg:#061326;--panel:#102746;--panel2:#15365d;--blue:#1687ff;--cyan:#62d5ff;--gold:#ffd166;--muted:#a9bfd8;--line:#285078}
 *{box-sizing:border-box}
-body{margin:0;background:#071426;color:#fff;font-family:Arial,sans-serif}
-header{background:#102d52;padding:22px;text-align:center}
-header h1{margin:0}
-header p{color:#a9d5ff}
-main{max-width:950px;margin:auto;padding:20px}
-.panel{background:#102d52;padding:20px;border-radius:14px;margin:18px 0}
-.hero{text-align:center;padding:25px}
-h2{color:#59b5ff}
-button{background:#087cf0;color:white;border:0;padding:13px 18px;border-radius:8px;margin:5px;cursor:pointer}
+body{margin:0;background:radial-gradient(circle at top,#123c68 0,#071426 42%,#050d1b 100%);color:#fff;font-family:Arial,sans-serif}
+header{background:linear-gradient(110deg,#0c2d54,#104c83,#192c68);padding:22px 16px;text-align:center;border-bottom:1px solid #326a9e}
+header h1{margin:0;letter-spacing:1.5px;font-size:clamp(25px,5vw,36px)}
+header p{color:#b9e3ff;margin:8px 0 0}
+nav{display:flex;gap:8px;justify-content:center;flex-wrap:wrap;padding:12px;background:#081b31;position:sticky;top:0;z-index:5;border-bottom:1px solid var(--line)}
+nav a{color:#d9efff;text-decoration:none;padding:8px 12px;border-radius:20px;background:#102d4d;font-size:13px}
+main{max-width:1100px;margin:auto;padding:16px}
+.hero{text-align:center;padding:28px 15px 18px}
+.hero h2{font-size:clamp(23px,4vw,34px);margin:0 0 8px;color:#fff}
+.hero p{color:var(--muted);margin:0}
+.panel{background:linear-gradient(145deg,rgba(16,39,70,.97),rgba(9,27,49,.98));padding:18px;border:1px solid var(--line);border-radius:18px;margin:16px 0;box-shadow:0 12px 30px #0003}
+h2,h3{color:var(--cyan);margin-top:0}
+button{background:linear-gradient(120deg,#087cf0,#25a6ff);color:white;border:0;padding:11px 15px;border-radius:10px;margin:4px;font-weight:700;cursor:pointer}
+button.secondary{background:#24476d}
+button.gold{background:linear-gradient(120deg,#bd7c11,#f4c64e);color:#241700}
 button:disabled{opacity:.45;cursor:not-allowed}
-video{width:100%;background:#000;border-radius:12px;max-height:480px}
-.status{color:#ffd166}
-#remoteVideos{display:grid;gap:12px}
+input{width:100%;padding:12px;border-radius:10px;border:1px solid #38648b;background:#071a30;color:#fff}
+video{width:100%;background:#000;border-radius:12px;max-height:480px;min-height:170px;object-fit:contain}
+.status{color:var(--gold);font-weight:bold}
+#remoteVideos{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:12px}
 #remoteVideos video{width:100%}
-footer{text-align:center;padding:25px;color:#a9bed5}
-.error{color:#ff8585}
-.success{color:#65e6a1}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+.stat,.gift,.feature{background:#0a1d34;border:1px solid #24496e;border-radius:13px;padding:13px}
+.stat strong{display:block;font-size:22px;color:#fff}
+.muted{color:var(--muted);font-size:13px}
+.gift{cursor:pointer;text-align:center;transition:.15s}
+.gift:hover{transform:translateY(-3px);border-color:var(--gold)}
+.gift .emoji{font-size:32px;display:block;margin-bottom:7px}
+.gift b{display:block}
+.gift small{color:var(--gold)}
+.row{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.row>*{flex:1}
+#giftFeed{min-height:48px;color:#ffe29a;padding:8px}
+#chatMessages{height:170px;overflow:auto;background:#071a30;border:1px solid #24496e;border-radius:12px;padding:10px}
+.chatline{padding:5px 0;border-bottom:1px solid #ffffff12;overflow-wrap:anywhere}
+.chatline b{color:#82d6ff}
+.badge{display:inline-block;background:#174c78;color:#c8edff;border-radius:20px;padding:5px 9px;font-size:11px;margin:3px}
+footer{text-align:center;padding:25px;color:var(--muted)}
+.error{color:#ff8585}.success{color:#65e6a1}
+#toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:#153d62;border:1px solid #4a8fbe;padding:12px 18px;border-radius:12px;display:none;z-index:20;max-width:90%;text-align:center}
+@media(max-width:600px){main{padding:10px}.panel{padding:14px}.hero{padding:22px 8px 12px}nav{justify-content:flex-start;overflow:auto;flex-wrap:nowrap}nav a{white-space:nowrap}}
 </style>
 </head>
-
 <body>
 <header>
-<h1>AMATEXGLOBAL LIVE</h1>
-<p>Welcome to iTUBE Live Streaming Centre</p>
+<h1>✨ AMATEXGLOBAL iTUBE</h1>
+<p>Connect • Share • Entertain • Grow</p>
 </header>
-
+<nav>
+<a href="#studio">🔴 Go Live</a><a href="#watch">Watch Live</a><a href="#gifts">🎁 Gifts</a><a href="#community">Community</a><a href="#features">Explore</a>
+</nav>
 <main>
-
 <section class="hero">
-<h2>Connect With The World</h2>
-<p>Broadcast, watch, learn and share live experiences.</p>
+<h2>Your World. Your Stage. Your Community.</h2>
+<p>Broadcast, discover creators, celebrate fans and share live experiences.</p>
+<div style="margin-top:14px"><span class="badge">🌍 Global community</span><span class="badge">⭐ Fan moments</span><span class="badge">💎 Virtual gifts demo</span></div>
 </section>
 
-<section class="panel">
-<h2>Creator Broadcasting Studio</h2>
+<section class="panel" id="studio">
+<h2>🎥 Creator Broadcasting Studio</h2>
 <p class="status" id="status">● READY TO CONNECT</p>
-
 <video id="localVideo" autoplay muted playsinline></video>
-
-<br>
-<button id="startLive">Start Live</button>
-<button id="endLive" disabled>End Live</button>
-<button id="muteMic" disabled>Mute Microphone</button>
-<button id="camera" disabled>Turn Camera Off</button>
+<div class="row">
+<button id="startLive">Start Live</button><button id="endLive" class="secondary" disabled>End Live</button>
+</div>
+<div class="row">
+<button id="muteMic" class="secondary" disabled>Mute Microphone</button>
+<button id="camera" class="secondary" disabled>Turn Camera Off</button>
+</div>
+<p class="muted">Your browser will ask for camera and microphone permission when you start broadcasting.</p>
 </section>
 
-<section class="panel">
-<h2>Watch Live</h2>
-<p id="viewerStatus">Connect to the live room to watch.</p>
-
+<section class="panel" id="watch">
+<h2>📺 Watch Live</h2>
+<p id="viewerStatus" class="muted">Connect to the live room to watch.</p>
 <div id="remoteVideos"></div>
+<button id="watchLive">Join Live</button><button id="leaveLive" class="secondary" disabled>Leave Live</button>
+<div class="grid" style="margin-top:12px">
+<div class="stat"><strong id="viewers">0</strong><span class="muted">Room participants</span></div>
+<div class="stat"><strong id="likes">0</strong><span class="muted">Demo likes</span></div>
+<div class="stat"><strong id="followerCount">0</strong><span class="muted">Demo followers</span></div>
+</div>
+<div class="row" style="margin-top:10px">
+<button id="likeButton">❤️ Like</button><button id="followButton" class="gold">＋ Follow Creator</button>
+</div>
+</section>
 
-<button id="watchLive">Join Live</button>
-<button id="leaveLive" disabled>Leave Live</button>
+<section class="panel" id="gifts">
+<h2>🎁 iTUBE Gift Gallery</h2>
+<p class="muted">Tap a gift to preview a celebration. These are demo gifts only; no coins are charged and no money is transferred.</p>
+<div class="grid" id="giftGrid">
+<div class="gift" data-gift="Star" data-emoji="⭐"><span class="emoji">⭐</span><b>Shining Star</b><small>10 demo coins</small></div>
+<div class="gift" data-gift="Diamond" data-emoji="💎"><span class="emoji">💎</span><b>Blue Diamond</b><small>50 demo coins</small></div>
+<div class="gift" data-gift="Coffee" data-emoji="☕"><span class="emoji">☕</span><b>Hot Coffee</b><small>20 demo coins</small></div>
+<div class="gift" data-gift="Flowers" data-emoji="💐"><span class="emoji">💐</span><b>Flower Bouquet</b><small>100 demo coins</small></div>
+<div class="gift" data-gift="Fried Rice & Chicken" data-emoji="🍗"><span class="emoji">🍗</span><b>Fried Rice & Chicken</b><small>150 demo coins</small></div>
+<div class="gift" data-gift="Gold Watch" data-emoji="⌚"><span class="emoji">⌚</span><b>Gold Watch</b><small>500 demo coins</small></div>
+<div class="gift" data-gift="Royal Crown" data-emoji="👑"><span class="emoji">👑</span><b>Royal Crown</b><small>1,000 demo coins</small></div>
+<div class="gift" data-gift="Sports Car" data-emoji="🏎️"><span class="emoji">🏎️</span><b>Supercar</b><small>5,000 demo coins</small></div>
+<div class="gift" data-gift="Private Jet" data-emoji="🛩️"><span class="emoji">🛩️</span><b>Private Jet</b><small>10,000 demo coins</small></div>
+<div class="gift" data-gift="Golden Castle" data-emoji="🏰"><span class="emoji">🏰</span><b>Golden Castle</b><small>20,000 demo coins</small></div>
+</div>
+<div id="giftFeed" aria-live="polite">✨ Gift celebrations will appear here.</div>
+</section>
 
-<p>Current room participants:
-<span id="viewers">0</span>
-</p>
+<section class="panel" id="community">
+<h2>💬 Live Community Chat</h2>
+<div id="chatMessages" aria-live="polite"><div class="chatline"><b>iTUBE:</b> Welcome! Keep the conversation kind and respectful.</div></div>
+<div class="row" style="margin-top:10px">
+<input id="chatInput" maxlength="180" placeholder="Write a friendly message..." aria-label="Chat message">
+<button id="sendChat">Send</button>
+</div>
+<p class="muted">Chat preview is local to this browser in this demo. A shared live chat needs a server-side messaging service and moderation.</p>
+</section>
+
+<section class="panel" id="features">
+<h2>🌟 Explore iTUBE</h2>
+<div class="grid">
+<div class="feature"><h3>🏆 Fan Leaderboard</h3><p class="muted">Celebrate supportive community members.</p><div id="leaderboard">1. You — 0 demo points</div></div>
+<div class="feature"><h3>⚔️ Live Challenges</h3><p class="muted">Friendly creator challenges and audience polls.</p><button class="secondary" onclick="demoNotice('Live Challenges are a planned feature.')">Explore</button></div>
+<div class="feature"><h3>🎤 Karaoke & Talent</h3><p class="muted">Showcase singing, learning and creative talents.</p><button class="secondary" onclick="demoNotice('Karaoke tools are planned for a future release.')">Explore</button></div>
+<div class="feature"><h3>🎓 Creator Academy</h3><p class="muted">Learn broadcasting, audience building and digital skills.</p><button class="secondary" onclick="demoNotice('Creator Academy is coming soon.')">Explore</button></div>
+<div class="feature"><h3>🛡️ Community Safety</h3><p class="muted">Use respectful chat. Report or block abusive users when moderation is enabled.</p><button class="secondary" onclick="demoNotice('For now, contact the site administrator to report a concern.')">Safety info</button></div>
+<div class="feature"><h3>🌍 Global Discovery</h3><p class="muted">A home for creators, viewers, education and entertainment.</p></div>
+</div>
 </section>
 
 <section class="panel">
 <h2>About iTUBE</h2>
-<p>
-iTUBE is an AmatexGlobal platform for creators,
-viewers, education, entertainment and business broadcasting.
-</p>
+<p>iTUBE is an AmatexGlobal platform for creators, viewers, education, entertainment and business broadcasting.</p>
 </section>
-
 </main>
-
 <footer>© 2026 AmatexGlobal. All rights reserved.</footer>
+<div id="toast" role="status" aria-live="polite"></div>
 
 <script>
 const {Room,RoomEvent,Track}=LivekitClient;
-
 const ROOM_NAME="amatexglobal-main-live";
-
-let room=null;
-let role=null;
-let micOn=true;
-let cameraOn=true;
-
-const statusEl=document.getElementById("status");
-const viewerStatus=document.getElementById("viewerStatus");
-const localVideo=document.getElementById("localVideo");
-const remoteVideos=document.getElementById("remoteVideos");
-
-const startButton=document.getElementById("startLive");
-const endButton=document.getElementById("endLive");
-const watchButton=document.getElementById("watchLive");
-const leaveButton=document.getElementById("leaveLive");
-const muteButton=document.getElementById("muteMic");
-const cameraButton=document.getElementById("camera");
-
-function updateViewers(){
- if(!room)return;
-
- document.getElementById("viewers").textContent=
-  room.remoteParticipants.size+1;
-}
-
-function showTrack(track){
- const element=track.attach();
-
- if(track.kind===Track.Kind.Video){
-  element.autoplay=true;
-  element.playsInline=true;
-  remoteVideos.appendChild(element);
- }else{
-  element.autoplay=true;
-  element.controls=false;
-  remoteVideos.appendChild(element);
- }
-}
-
-function resetButtons(){
- startButton.disabled=false;
- endButton.disabled=true;
- watchButton.disabled=false;
- leaveButton.disabled=true;
- muteButton.disabled=true;
- cameraButton.disabled=true;
-}
-
+let room=null,role=null,micOn=true,cameraOn=true,likes=0,followers=0,giftPoints=0,following=false;
+const $=id=>document.getElementById(id);
+const statusEl=$("status"),viewerStatus=$("viewerStatus"),localVideo=$("localVideo"),remoteVideos=$("remoteVideos");
+const startButton=$("startLive"),endButton=$("endLive"),watchButton=$("watchLive"),leaveButton=$("leaveLive"),muteButton=$("muteMic"),cameraButton=$("camera");
+function demoNotice(message){$("toast").textContent=message;$("toast").style.display="block";setTimeout(()=>$("toast").style.display="none",2800)}
+function updateViewers(){if(room)$("viewers").textContent=room.remoteParticipants.size+1}
+function showTrack(track){const element=track.attach();if(track.kind===Track.Kind.Video){element.autoplay=true;element.playsInline=true;remoteVideos.appendChild(element)}else{element.autoplay=true;element.controls=false;remoteVideos.appendChild(element)}}
+function resetButtons(){startButton.disabled=false;endButton.disabled=true;watchButton.disabled=false;leaveButton.disabled=true;muteButton.disabled=true;cameraButton.disabled=true}
 async function connectLive(type){
-
- if(room){
-  await disconnectLive();
- }
-
- if(!window.LivekitClient){
-  statusEl.textContent="● LiveKit library failed to load.";
-  return;
- }
-
+ if(room)await disconnectLive();
+ if(!window.LivekitClient){statusEl.textContent="● LiveKit library failed to load.";return}
  let creatorSecret="";
-
- if(type==="creator"){
-  creatorSecret=prompt(
-   "Enter your private iTUBE creator access password:"
-  );
-
-  if(!creatorSecret){
-   statusEl.textContent="● Creator connection cancelled.";
-   return;
-  }
- }
-
- role=type;
-
- statusEl.textContent="● REQUESTING ACCESS TOKEN...";
- viewerStatus.textContent="Connecting...";
-
- startButton.disabled=true;
- watchButton.disabled=true;
-
+ if(type==="creator"){creatorSecret=prompt("Enter your private iTUBE creator access password:");if(!creatorSecret){statusEl.textContent="● Creator connection cancelled.";return}}
+ role=type;statusEl.textContent="● REQUESTING ACCESS TOKEN...";viewerStatus.textContent="Connecting...";startButton.disabled=true;watchButton.disabled=true;
  try{
-
-  const headers={
-   "Content-Type":"application/json"
-  };
-
-  if(type==="creator"){
-   headers["Authorization"]="Bearer "+creatorSecret;
-  }
-
-  const response=await fetch("/token",{
-   method:"POST",
-   headers,
-   body:JSON.stringify({
-    room:ROOM_NAME,
-    identity:"itube-"+type+"-"+crypto.randomUUID(),
-    role:type
-   })
-  });
-
-  let data;
-
-  try{
-   data=await response.json();
-  }catch{
-   throw new Error("The token service returned an invalid response.");
-  }
-
-  if(!response.ok || !data.success){
-   throw new Error(
-    data.error || "Token request failed. HTTP "+response.status
-   );
-  }
-
-  if(!data.token || !data.serverUrl){
-   throw new Error("The server did not return a valid connection token.");
-  }
-
-  statusEl.textContent="● CONNECTING TO LIVE ROOM...";
-
-  room=new Room();
-
-  room.on(RoomEvent.TrackSubscribed,(track)=>{
-   showTrack(track);
-  });
-
-  room.on(RoomEvent.TrackUnsubscribed,(track)=>{
-   track.detach().forEach(element=>element.remove());
-  });
-
-  room.on(RoomEvent.ParticipantConnected,updateViewers);
-  room.on(RoomEvent.ParticipantDisconnected,updateViewers);
-
-  room.on(RoomEvent.Disconnected,()=>{
-   statusEl.textContent="● DISCONNECTED";
-   viewerStatus.textContent="Disconnected from live room.";
-   resetButtons();
-  });
-
+  const headers={"Content-Type":"application/json"};
+  if(type==="creator")headers["Authorization"]="Bearer "+creatorSecret;
+  const response=await fetch("/token",{method:"POST",headers,body:JSON.stringify({room:ROOM_NAME,identity:"itube-"+type+"-"+crypto.randomUUID(),role:type})});
+  let data;try{data=await response.json()}catch{throw new Error("The token service returned an invalid response.")}
+  if(!response.ok||!data.success)throw new Error(data.error||"Token request failed. HTTP "+response.status);
+  if(!data.token||!data.serverUrl)throw new Error("The server did not return a valid connection token.");
+  statusEl.textContent="● CONNECTING TO LIVE ROOM...";room=new Room();
+  room.on(RoomEvent.TrackSubscribed,track=>showTrack(track));
+  room.on(RoomEvent.TrackUnsubscribed,track=>track.detach().forEach(element=>element.remove()));
+  room.on(RoomEvent.ParticipantConnected,updateViewers);room.on(RoomEvent.ParticipantDisconnected,updateViewers);
+  room.on(RoomEvent.Disconnected,()=>{statusEl.textContent="● DISCONNECTED";viewerStatus.textContent="Disconnected from live room.";resetButtons()});
   await room.connect(data.serverUrl,data.token);
-
   if(type==="creator"){
-
    statusEl.textContent="● CONNECTED - STARTING BROADCAST...";
-
    await room.localParticipant.enableCameraAndMicrophone();
-
-   room.localParticipant.videoTrackPublications.forEach(publication=>{
-    if(publication.track){
-     publication.track.attach(localVideo);
-    }
-   });
-
-   statusEl.textContent="● YOU ARE LIVE";
-   viewerStatus.textContent="Creator is broadcasting.";
-
-   muteButton.disabled=false;
-   cameraButton.disabled=false;
-
-  }else{
-
-   statusEl.textContent="● CONNECTED TO LIVE ROOM";
-   viewerStatus.textContent="Successfully connected to iTUBE Live.";
-
-  }
-
-  endButton.disabled=false;
-  leaveButton.disabled=false;
-
-  updateViewers();
-
+   room.localParticipant.videoTrackPublications.forEach(publication=>{if(publication.track)publication.track.attach(localVideo)});
+   statusEl.textContent="● YOU ARE LIVE";viewerStatus.textContent="Creator is broadcasting.";muteButton.disabled=false;cameraButton.disabled=false;
+  }else{statusEl.textContent="● CONNECTED TO LIVE ROOM";viewerStatus.textContent="Successfully connected to iTUBE Live."}
+  endButton.disabled=false;leaveButton.disabled=false;updateViewers();
  }catch(error){
-
-  statusEl.textContent="● CONNECTION FAILED: "+error.message;
-  viewerStatus.textContent="Unable to connect. Please try again.";
-
-  if(room){
-   try{
-    await room.disconnect();
-   }catch(error){
-    console.error(error);
-   }
-   room=null;
-  }
-
-  role=null;
-  localVideo.srcObject=null;
-  remoteVideos.replaceChildren();
-
-  resetButtons();
-  document.getElementById("viewers").textContent="0";
-
-  console.error("iTUBE connection error:",error);
+  statusEl.textContent="● CONNECTION FAILED: "+error.message;viewerStatus.textContent="Unable to connect. Please try again.";
+  if(room){try{await room.disconnect()}catch(e){console.error(e)}room=null}
+  role=null;localVideo.srcObject=null;remoteVideos.replaceChildren();resetButtons();$("viewers").textContent="0";console.error("iTUBE connection error:",error);
  }
 }
-
 async function disconnectLive(){
-
- if(room){
-  try{
-   await room.disconnect();
-  }catch(error){
-   console.error("Disconnect error:",error);
-  }
- }
-
- room=null;
- role=null;
-
- localVideo.srcObject=null;
- remoteVideos.replaceChildren();
-
- micOn=true;
- cameraOn=true;
-
- muteButton.textContent="Mute Microphone";
- cameraButton.textContent="Turn Camera Off";
-
- document.getElementById("viewers").textContent="0";
-
- resetButtons();
-
- statusEl.textContent="● DISCONNECTED";
- viewerStatus.textContent="You have left the live room.";
+ if(room){try{await room.disconnect()}catch(error){console.error("Disconnect error:",error)}}
+ room=null;role=null;localVideo.srcObject=null;remoteVideos.replaceChildren();micOn=true;cameraOn=true;
+ muteButton.textContent="Mute Microphone";cameraButton.textContent="Turn Camera Off";$("viewers").textContent="0";resetButtons();
+ statusEl.textContent="● DISCONNECTED";viewerStatus.textContent="You have left the live room.";
 }
-
-startButton.onclick=()=>connectLive("creator");
-watchButton.onclick=()=>connectLive("viewer");
-
-endButton.onclick=disconnectLive;
-leaveButton.onclick=disconnectLive;
-
-muteButton.onclick=async()=>{
-
- if(!room || role!=="creator")return;
-
- try{
-  micOn=!micOn;
-
-  await room.localParticipant.setMicrophoneEnabled(micOn);
-
-  muteButton.textContent=
-   micOn?"Mute Microphone":"Unmute Microphone";
-
- }catch(error){
-  statusEl.textContent="● MICROPHONE ERROR: "+error.message;
- }
-};
-
-cameraButton.onclick=async()=>{
-
- if(!room || role!=="creator")return;
-
- try{
-  cameraOn=!cameraOn;
-
-  await room.localParticipant.setCameraEnabled(cameraOn);
-
-  cameraButton.textContent=
-   cameraOn?"Turn Camera Off":"Turn Camera On";
-
- }catch(error){
-  statusEl.textContent="● CAMERA ERROR: "+error.message;
- }
-};
-
+startButton.onclick=()=>connectLive("creator");watchButton.onclick=()=>connectLive("viewer");endButton.onclick=disconnectLive;leaveButton.onclick=disconnectLive;
+muteButton.onclick=async()=>{if(!room||role!=="creator")return;try{micOn=!micOn;await room.localParticipant.setMicrophoneEnabled(micOn);muteButton.textContent=micOn?"Mute Microphone":"Unmute Microphone"}catch(error){statusEl.textContent="● MICROPHONE ERROR: "+error.message}};
+cameraButton.onclick=async()=>{if(!room||role!=="creator")return;try{cameraOn=!cameraOn;await room.localParticipant.setCameraEnabled(cameraOn);cameraButton.textContent=cameraOn?"Turn Camera Off":"Turn Camera On"}catch(error){statusEl.textContent="● CAMERA ERROR: "+error.message}};
+$("likeButton").onclick=()=>{$("likes").textContent=++likes;demoNotice("❤️ You liked this live session!")};
+$("followButton").onclick=()=>{following=!following;if(following)followers++;else followers=Math.max(0,followers-1);$("followerCount").textContent=followers;$("followButton").textContent=following?"✓ Following":"＋ Follow Creator"};
+document.querySelectorAll(".gift").forEach(card=>card.addEventListener("click",()=>{const name=card.dataset.gift,emoji=card.dataset.emoji;giftPoints+=10;$("giftFeed").textContent=emoji+"  You sent a "+name+"! (demo celebration)";$("leaderboard").textContent="1. You — "+giftPoints+" demo points";demoNotice(emoji+" "+name+" gift preview!")}));
+function addChat(name,message){const line=document.createElement("div");line.className="chatline";const who=document.createElement("b");who.textContent=name+": ";line.append(who,document.createTextNode(message));$("chatMessages").appendChild(line);$("chatMessages").scrollTop=$("chatMessages").scrollHeight}
+function sendChat(){const input=$("chatInput"),message=input.value.trim();if(!message)return;addChat("You",message);input.value=""}
+$("sendChat").onclick=sendChat;$("chatInput").addEventListener("keydown",event=>{if(event.key==="Enter")sendChat()});
 </script>
 </body>
 </html>
-
