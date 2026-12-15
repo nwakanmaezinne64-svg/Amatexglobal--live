@@ -103,13 +103,14 @@ export default {
       });
     }
 
-    if (url.pathname === "/" && request.method === "GET") {
-      return respond({
-        service: "AmatexGlobal Live",
-        platform: "iTUBE",
-        version: "2.0",
-        status: "online",
-        message: "Welcome to the iTUBE Live service."
+if (
+  (url.pathname === "/" || url.pathname === "/index.html") &&
+  request.method === "GET"
+) {
+  return env.ASSETS.fetch(
+    new Request(new URL("/index.html", request.url))
+  );
+}
       });
     }
 
