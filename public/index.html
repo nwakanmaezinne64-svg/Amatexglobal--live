@@ -1,3 +1,4 @@
+
 <!DOCTYPE html>
 <html lang="en">
 <head>
@@ -5,9 +6,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>AmatexGlobal Live | iTUBE</title>
 <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
+
 <style>
 *{box-sizing:border-box}
-body{margin:0;background:#071426;color:white;font-family:Arial,sans-serif}
+body{margin:0;background:#071426;color:#fff;font-family:Arial,sans-serif}
 header{background:#102d52;padding:22px;text-align:center}
 header h1{margin:0}
 header p{color:#a9d5ff}
@@ -16,13 +18,17 @@ main{max-width:950px;margin:auto;padding:20px}
 .hero{text-align:center;padding:25px}
 h2{color:#59b5ff}
 button{background:#087cf0;color:white;border:0;padding:13px 18px;border-radius:8px;margin:5px;cursor:pointer}
-button:disabled{opacity:.45}
+button:disabled{opacity:.45;cursor:not-allowed}
 video{width:100%;background:#000;border-radius:12px;max-height:480px}
 .status{color:#ffd166}
 #remoteVideos{display:grid;gap:12px}
+#remoteVideos video{width:100%}
 footer{text-align:center;padding:25px;color:#a9bed5}
+.error{color:#ff8585}
+.success{color:#65e6a1}
 </style>
 </head>
+
 <body>
 <header>
 <h1>AMATEXGLOBAL LIVE</h1>
@@ -30,6 +36,7 @@ footer{text-align:center;padding:25px;color:#a9bed5}
 </header>
 
 <main>
+
 <section class="hero">
 <h2>Connect With The World</h2>
 <p>Broadcast, watch, learn and share live experiences.</p>
@@ -38,7 +45,9 @@ footer{text-align:center;padding:25px;color:#a9bed5}
 <section class="panel">
 <h2>Creator Broadcasting Studio</h2>
 <p class="status" id="status">● READY TO CONNECT</p>
+
 <video id="localVideo" autoplay muted playsinline></video>
+
 <br>
 <button id="startLive">Start Live</button>
 <button id="endLive" disabled>End Live</button>
@@ -49,22 +58,32 @@ footer{text-align:center;padding:25px;color:#a9bed5}
 <section class="panel">
 <h2>Watch Live</h2>
 <p id="viewerStatus">Connect to the live room to watch.</p>
+
 <div id="remoteVideos"></div>
+
 <button id="watchLive">Join Live</button>
 <button id="leaveLive" disabled>Leave Live</button>
-<p>Current room participants: <span id="viewers">0</span></p>
+
+<p>Current room participants:
+<span id="viewers">0</span>
+</p>
 </section>
 
 <section class="panel">
 <h2>About iTUBE</h2>
-<p>iTUBE is an AmatexGlobal platform for creators, viewers, education, entertainment and business broadcasting.</p>
+<p>
+iTUBE is an AmatexGlobal platform for creators,
+viewers, education, entertainment and business broadcasting.
+</p>
 </section>
+
 </main>
 
 <footer>© 2026 AmatexGlobal. All rights reserved.</footer>
 
 <script>
 const {Room,RoomEvent,Track}=LivekitClient;
+
 const ROOM_NAME="amatexglobal-main-live";
 
 let room=null;
@@ -73,37 +92,92 @@ let micOn=true;
 let cameraOn=true;
 
 const statusEl=document.getElementById("status");
+const viewerStatus=document.getElementById("viewerStatus");
 const localVideo=document.getElementById("localVideo");
 const remoteVideos=document.getElementById("remoteVideos");
 
+const startButton=document.getElementById("startLive");
+const endButton=document.getElementById("endLive");
+const watchButton=document.getElementById("watchLive");
+const leaveButton=document.getElementById("leaveLive");
+const muteButton=document.getElementById("muteMic");
+const cameraButton=document.getElementById("camera");
+
 function updateViewers(){
- if(room){
-  document.getElementById("viewers").textContent=
-   room.remoteParticipants.size+1;
- }
+ if(!room)return;
+
+ document.getElementById("viewers").textContent=
+  room.remoteParticipants.size+1;
 }
 
 function showTrack(track){
  const element=track.attach();
+
  if(track.kind===Track.Kind.Video){
   element.autoplay=true;
   element.playsInline=true;
   remoteVideos.appendChild(element);
  }else{
-  document.body.appendChild(element);
+  element.autoplay=true;
+  element.controls=false;
+  remoteVideos.appendChild(element);
  }
 }
 
+function resetButtons(){
+ startButton.disabled=false;
+ endButton.disabled=true;
+ watchButton.disabled=false;
+ leaveButton.disabled=true;
+ muteButton.disabled=true;
+ cameraButton.disabled=true;
+}
+
 async function connectLive(type){
- if(room) await disconnectLive();
+
+ if(room){
+  await disconnectLive();
+ }
+
+ if(!window.LivekitClient){
+  statusEl.textContent="● LiveKit library failed to load.";
+  return;
+ }
+
+ let creatorSecret="";
+
+ if(type==="creator"){
+  creatorSecret=prompt(
+   "Enter your private iTUBE creator access password:"
+  );
+
+  if(!creatorSecret){
+   statusEl.textContent="● Creator connection cancelled.";
+   return;
+  }
+ }
 
  role=type;
- statusEl.textContent="● CONNECTING TO LIVEKIT...";
+
+ statusEl.textContent="● REQUESTING ACCESS TOKEN...";
+ viewerStatus.textContent="Connecting...";
+
+ startButton.disabled=true;
+ watchButton.disabled=true;
 
  try{
+
+  const headers={
+   "Content-Type":"application/json"
+  };
+
+  if(type==="creator"){
+   headers["Authorization"]="Bearer "+creatorSecret;
+  }
+
   const response=await fetch("/token",{
    method:"POST",
-   headers:{"Content-Type":"application/json"},
+   headers,
    body:JSON.stringify({
     room:ROOM_NAME,
     identity:"itube-"+type+"-"+crypto.randomUUID(),
@@ -111,12 +185,25 @@ async function connectLive(type){
    })
   });
 
-  if(!response.ok) throw new Error("Token request failed");
+  let data;
 
-  const data=await response.json();
+  try{
+   data=await response.json();
+  }catch{
+   throw new Error("The token service returned an invalid response.");
+  }
 
-  if(!data.token || !data.serverUrl)
-   throw new Error("Invalid connection response");
+  if(!response.ok || !data.success){
+   throw new Error(
+    data.error || "Token request failed. HTTP "+response.status
+   );
+  }
+
+  if(!data.token || !data.serverUrl){
+   throw new Error("The server did not return a valid connection token.");
+  }
+
+  statusEl.textContent="● CONNECTING TO LIVE ROOM...";
 
   room=new Room();
 
@@ -125,89 +212,146 @@ async function connectLive(type){
   });
 
   room.on(RoomEvent.TrackUnsubscribed,(track)=>{
-   track.detach().forEach(el=>el.remove());
+   track.detach().forEach(element=>element.remove());
   });
 
   room.on(RoomEvent.ParticipantConnected,updateViewers);
   room.on(RoomEvent.ParticipantDisconnected,updateViewers);
+
   room.on(RoomEvent.Disconnected,()=>{
    statusEl.textContent="● DISCONNECTED";
+   viewerStatus.textContent="Disconnected from live room.";
+   resetButtons();
   });
 
   await room.connect(data.serverUrl,data.token);
 
-  if(type==="host"){
+  if(type==="creator"){
+
+   statusEl.textContent="● CONNECTED - STARTING BROADCAST...";
+
    await room.localParticipant.enableCameraAndMicrophone();
-   room.localParticipant.videoTrackPublications.forEach(p=>{
-    if(p.track){
-     localVideo.srcObject=new MediaStream([p.track.mediaStreamTrack]);
+
+   room.localParticipant.videoTrackPublications.forEach(publication=>{
+    if(publication.track){
+     publication.track.attach(localVideo);
     }
    });
+
    statusEl.textContent="● YOU ARE LIVE";
+   viewerStatus.textContent="Creator is broadcasting.";
+
+   muteButton.disabled=false;
+   cameraButton.disabled=false;
+
   }else{
+
    statusEl.textContent="● CONNECTED TO LIVE ROOM";
+   viewerStatus.textContent="Successfully connected to iTUBE Live.";
+
   }
+
+  endButton.disabled=false;
+  leaveButton.disabled=false;
 
   updateViewers();
-  document.getElementById("startLive").disabled=true;
-  document.getElementById("endLive").disabled=false;
-  document.getElementById("watchLive").disabled=true;
-  document.getElementById("leaveLive").disabled=false;
-  document.getElementById("muteMic").disabled=type!=="host";
-  document.getElementById("camera").disabled=type!=="host";
 
  }catch(error){
+
   statusEl.textContent="● CONNECTION FAILED: "+error.message;
+  viewerStatus.textContent="Unable to connect. Please try again.";
+
   if(room){
-   await room.disconnect();
+   try{
+    await room.disconnect();
+   }catch(error){
+    console.error(error);
+   }
    room=null;
   }
+
+  role=null;
+  localVideo.srcObject=null;
+  remoteVideos.replaceChildren();
+
+  resetButtons();
+  document.getElementById("viewers").textContent="0";
+
+  console.error("iTUBE connection error:",error);
  }
 }
 
 async function disconnectLive(){
+
  if(room){
-  await room.disconnect();
-  room=null;
+  try{
+   await room.disconnect();
+  }catch(error){
+   console.error("Disconnect error:",error);
+  }
  }
+
+ room=null;
+ role=null;
+
  localVideo.srcObject=null;
  remoteVideos.replaceChildren();
+
+ micOn=true;
+ cameraOn=true;
+
+ muteButton.textContent="Mute Microphone";
+ cameraButton.textContent="Turn Camera Off";
+
  document.getElementById("viewers").textContent="0";
- document.getElementById("startLive").disabled=false;
- document.getElementById("endLive").disabled=true;
- document.getElementById("watchLive").disabled=false;
- document.getElementById("leaveLive").disabled=true;
- document.getElementById("muteMic").disabled=true;
- document.getElementById("camera").disabled=true;
- statusEl.textContent="● READY TO CONNECT";
+
+ resetButtons();
+
+ statusEl.textContent="● DISCONNECTED";
+ viewerStatus.textContent="You have left the live room.";
 }
 
-document.getElementById("startLive").onclick=()=>{
- connectLive("host");
+startButton.onclick=()=>connectLive("creator");
+watchButton.onclick=()=>connectLive("viewer");
+
+endButton.onclick=disconnectLive;
+leaveButton.onclick=disconnectLive;
+
+muteButton.onclick=async()=>{
+
+ if(!room || role!=="creator")return;
+
+ try{
+  micOn=!micOn;
+
+  await room.localParticipant.setMicrophoneEnabled(micOn);
+
+  muteButton.textContent=
+   micOn?"Mute Microphone":"Unmute Microphone";
+
+ }catch(error){
+  statusEl.textContent="● MICROPHONE ERROR: "+error.message;
+ }
 };
 
-document.getElementById("watchLive").onclick=()=>{
- connectLive("viewer");
+cameraButton.onclick=async()=>{
+
+ if(!room || role!=="creator")return;
+
+ try{
+  cameraOn=!cameraOn;
+
+  await room.localParticipant.setCameraEnabled(cameraOn);
+
+  cameraButton.textContent=
+   cameraOn?"Turn Camera Off":"Turn Camera On";
+
+ }catch(error){
+  statusEl.textContent="● CAMERA ERROR: "+error.message;
+ }
 };
 
-document.getElementById("endLive").onclick=disconnectLive;
-document.getElementById("leaveLive").onclick=disconnectLive;
-
-document.getElementById("muteMic").onclick=async()=>{
- if(!room || role!=="host") return;
- micOn=!micOn;
- await room.localParticipant.setMicrophoneEnabled(micOn);
- document.getElementById("muteMic").textContent=
-  micOn?"Mute Microphone":"Unmute Microphone";
-};
-
-document.getElementById("camera").onclick=async()=>{
- if(!room || role!=="host") return;
- cameraOn=!cameraOn;
- await room.localParticipant.setCameraEnabled(cameraOn);
- document.getElementById("camera").textContent=
-  cameraOn?"Turn Camera Off":"Turn Camera On";
-};
 </script>
 </body>
 </html>
+
