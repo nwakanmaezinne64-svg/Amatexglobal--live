@@ -111,8 +111,8 @@ if (
     new Request(new URL("/index.html", request.url))
   );
 }
-      });
-    }
+      
+    
 
     if (url.pathname === "/token" && request.method === "POST") {
       if (
