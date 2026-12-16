@@ -98,6 +98,7 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 <div class="row"><input id="accountUsername" maxlength="24" placeholder="Username (for registration)" autocomplete="username"><input id="accountEmail" type="email" maxlength="254" placeholder="Email address" autocomplete="email"></div>
 <div class="row"><input id="accountPassword" type="password" minlength="10" maxlength="128" placeholder="Password (minimum 10 characters)" autocomplete="current-password"></div>
 <div class="row"><button id="registerAccount">Create Account</button><button id="loginAccount" class="secondary">Sign In</button><button id="logoutAccount" class="secondary" hidden>Sign Out</button></div>
+<div class="row"><button id="googleSignIn" class="secondary" type="button" onclick="window.location.href='/auth/google'">Continue with Google</button></div>
 <p class="muted">Use an email address you control. Keep your password private. New accounts start as viewers; creator access must be approved by an administrator.</p>
 </section>
 
@@ -389,6 +390,11 @@ async function accountAction(path){
   }else{
    $("accountPassword").value="";
    await refreshAccount();
+const googleLoginResult = new URLSearchParams(location.search).get("google_login");
+if (googleLoginResult) {
+  $("accountStatus").textContent = googleLoginResult === "success" ? "Google sign-in successful." : "Google sign-in could not be completed. Please try again or use email sign-in.";
+  history.replaceState({}, document.title, location.pathname + location.hash);
+}
    $("accountStatus").textContent="Welcome, "+(currentUser?.username||"member")+". You are signed in.";
   }
  }catch(error){$("accountStatus").textContent=error.message}
