@@ -167,6 +167,27 @@ export default {
       }
     }
 
+    if (url.pathname === "/admin/overview" && request.method === "GET") {
+      let user;
+      try { user = await getSession(request, env); }
+      catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!user) return respond({ success: false, error: "Please sign in." }, 401);
+      if (user.role !== "admin") return respond({ success: false, error: "Administrator access is required." }, 403);
+      try {
+        const totals = await env.DB.prepare(
+          "SELECT COUNT(*) AS total, SUM(CASE WHEN role = 'creator' THEN 1 ELSE 0 END) AS creators, SUM(CASE WHEN role = 'viewer' THEN 1 ELSE 0 END) AS viewers, SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active FROM users"
+        ).first();
+        return respond({ success: true, stats: {
+          totalAccounts: Number(totals?.total || 0),
+          creators: Number(totals?.creators || 0),
+          viewers: Number(totals?.viewers || 0),
+          activeAccounts: Number(totals?.active || 0)
+        }, platform: { liveKit: Boolean(env.LIVEKIT_URL && env.LIVEKIT_API_KEY && env.LIVEKIT_API_SECRET), gifts: "demo-only", payments: "not connected" } });
+      } catch (error) {
+        return respond({ success: false, error: "Unable to load administrator overview." }, 500);
+      }
+    }
+
     if (url.pathname === "/logout" && request.method === "POST") {
       try {
         const token = getCookie(request, "zenvora_session");
