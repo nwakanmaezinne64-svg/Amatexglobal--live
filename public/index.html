@@ -147,21 +147,26 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 
 <section class="panel" id="creator-discovery">
 <h2>🌟 Creator Discovery</h2>
-<p class="muted">Discover the kinds of creators and live experiences ZENVORA is designed to support. The profiles and trending items below are sample previews, not real members, live rankings or current broadcasts.</p>
-<h3>Featured creator profiles</h3>
-<div class="grid">
-<div class="feature"><div style="font-size:34px">🎨</div><h3>Creative Corner</h3><p class="muted">Art, design and creative projects</p><span class="badge">Sample profile</span></div>
-<div class="feature"><div style="font-size:34px">🎓</div><h3>Learn with Mia</h3><p class="muted">Study tips and digital skills</p><span class="badge">Sample profile</span></div>
-<div class="feature"><div style="font-size:34px">🎮</div><h3>Game Lounge</h3><p class="muted">Friendly gaming and entertainment</p><span class="badge">Sample profile</span></div>
-<div class="feature"><div style="font-size:34px">🎤</div><h3>Talent Stage</h3><p class="muted">Music, performance and creative talent</p><span class="badge">Sample profile</span></div>
+<p class="muted">Browse public profiles from approved ZENVORA creators. Sign in to follow creators. Creator profiles are visible only when the creator chooses to publish them.</p>
+<div id="creatorProfileEditor" class="feature" hidden>
+<h3>🪪 Your creator profile</h3>
+<p class="muted">Approved creator accounts can publish a display name, short bio and category. Do not include private contact details or your home location.</p>
+<input id="creatorDisplayName" maxlength="40" placeholder="Public display name" aria-label="Public display name">
+<textarea id="creatorBio" maxlength="240" rows="3" placeholder="Short creator bio (240 characters maximum)" aria-label="Creator bio" style="width:100%;margin-top:8px;padding:12px;border-radius:10px;background:#151326;color:#fff;border:1px solid #59447F"></textarea>
+<select id="creatorCategory" style="width:100%;padding:12px;margin:8px 0;border-radius:10px;background:#151326;color:#fff;border:1px solid #59447F">
+<option>General</option><option>Art &amp; Design</option><option>Education</option><option>Gaming</option><option>Music &amp; Talent</option><option>Culture</option><option>Technology</option><option>Lifestyle</option>
+</select>
+<label style="display:flex;gap:8px;align-items:center"><input id="creatorPublic" type="checkbox" checked style="width:auto"> Show my profile in public Creator Discovery</label>
+<button id="saveCreatorProfile" type="button">Save creator profile</button>
+<p id="creatorProfileStatus" class="muted" aria-live="polite"></p>
 </div>
-<h3 style="margin-top:18px">🔥 Trending on ZENVORA</h3>
-<div class="grid">
-<div class="feature"><h3>📹 Creator introductions</h3><p class="muted">Short introductions that help viewers discover new creators.</p><span class="badge">Example trend</span></div>
-<div class="feature"><h3>🧠 Quick learning clips</h3><p class="muted">Bite-sized lessons and useful skills.</p><span class="badge">Example trend</span></div>
-<div class="feature"><h3>🌍 Culture & creativity</h3><p class="muted">Share traditions, ideas and original creative work respectfully.</p><span class="badge">Example trend</span></div>
+<div id="creatorSignInNote" class="feature">Sign in to see your profile settings and follow creators. Only approved creator accounts can publish profiles.</div>
+<div class="row" style="justify-content:space-between;align-items:center;margin-top:14px">
+<h3 style="margin:8px 0">Featured creators</h3><button id="refreshCreators" class="secondary" type="button">Refresh creators</button>
 </div>
-<p class="muted">Real creator profiles, video uploads, follows and trending rankings will appear when member profiles and content feeds are connected to the platform backend.</p>
+<div id="creatorDirectory" class="grid" aria-live="polite"><div class="feature">Loading public creator profiles…</div></div>
+<p id="creatorDiscoveryStatus" class="muted" aria-live="polite"></p>
+<p class="muted">Profiles and follow counts come from the ZENVORA database. Trending video rankings and uploads are not connected yet.</p>
 </section>
 
 <section class="panel" id="gifts">
@@ -392,9 +397,86 @@ $("logoutAccount").onclick=async()=>{
  try{await fetch("/logout",{method:"POST",credentials:"same-origin"});currentUser=null;await refreshAccount();$("accountStatus").textContent="You are signed out."}
  catch(error){$("accountStatus").textContent="Unable to sign out. Please try again."}
 };
+
 refreshAccount();
 
-const agentHistory=[];
+async function loadCreatorProfile(){
+ const editor=$("creatorProfileEditor"),note=$("creatorSignInNote");
+ if(!currentUser){editor.hidden=true;note.hidden=false;return}
+ note.hidden=true;
+ try{
+  const response=await fetch("/profile",{credentials:"same-origin"});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"Unable to load profile.");
+  if(!data.eligible){editor.hidden=true;note.hidden=false;note.textContent="Your account is a viewer account. Approved creator accounts can publish a public profile; ask the platform administrator about creator access.";return}
+  editor.hidden=false;
+  if(data.profile){
+   $("creatorDisplayName").value=data.profile.display_name||"";
+   $("creatorBio").value=data.profile.bio||"";
+   $("creatorCategory").value=data.profile.category||"General";
+   $("creatorPublic").checked=!!data.profile.is_public;
+  }
+  $("creatorProfileStatus").textContent="Followers: "+data.stats.followers+" • Following: "+data.stats.following;
+ }catch(error){editor.hidden=true;note.hidden=false;note.textContent=error.message}
+}
+async function saveCreatorProfile(){
+ const button=$("saveCreatorProfile");button.disabled=true;
+ $("creatorProfileStatus").textContent="Saving profile…";
+ try{
+  const response=await fetch("/profile",{method:"PUT",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({
+   displayName:$("creatorDisplayName").value,bio:$("creatorBio").value,category:$("creatorCategory").value,isPublic:$("creatorPublic").checked
+  })});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"Unable to save profile.");
+  $("creatorProfileStatus").textContent=data.message+" "+(data.profile.isPublic?"Your profile is public.":"Your profile is hidden from discovery.");
+  await loadCreatorProfile();await loadCreatorDirectory();
+ }catch(error){$("creatorProfileStatus").textContent=error.message}
+ finally{button.disabled=false}
+}
+async function loadCreatorDirectory(){
+ const directory=$("creatorDirectory");directory.replaceChildren();
+ $("creatorDiscoveryStatus").textContent="Loading public profiles…";
+ try{
+  const response=await fetch("/discover",{credentials:"same-origin"});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"Unable to load creator profiles.");
+  if(!data.creators.length){directory.innerHTML='<div class="feature">No public creator profiles yet. Approved creators can publish one above.</div>'}
+  data.creators.forEach(creator=>{
+   const card=document.createElement("div");card.className="feature";
+   const heading=document.createElement("h3");heading.textContent=creator.displayName;
+   const handle=document.createElement("p");handle.className="muted";handle.textContent="@"+creator.username+" • "+creator.category;
+   const bio=document.createElement("p");bio.className="muted";bio.textContent=creator.bio||"Creator profile";
+   const count=document.createElement("p");count.className="muted";count.textContent=creator.followers+" follower"+(creator.followers===1?"":"s");
+   card.append(heading,handle,bio,count);
+   if(currentUser&&currentUser.username.toLowerCase()!==creator.username.toLowerCase()){
+    const button=document.createElement("button");button.type="button";button.textContent=creator.isFollowing?"✓ Following":"＋ Follow";
+    button.className=creator.isFollowing?"secondary":"";
+    button.addEventListener("click",()=>toggleCreatorFollow(creator.username,!creator.isFollowing,button));
+    card.appendChild(button);
+   }
+   directory.appendChild(card);
+  });
+  $("creatorDiscoveryStatus").textContent=data.creators.length+" public creator profile(s).";
+ }catch(error){
+  const message=document.createElement("div");message.className="feature";message.textContent=error.message;directory.appendChild(message);
+  $("creatorDiscoveryStatus").textContent="Creator Discovery could not load.";
+ }
+}
+async function toggleCreatorFollow(username,shouldFollow,button){
+ if(!currentUser){$("creatorDiscoveryStatus").textContent="Please sign in to follow creators.";return}
+ button.disabled=true;
+ try{
+  const response=await fetch("/follow",{method:shouldFollow?"POST":"DELETE",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({username})});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"Unable to update follow.");
+  await loadCreatorDirectory();
+  $("creatorDiscoveryStatus").textContent=shouldFollow?"You are now following @"+username+".":"You unfollowed @"+username+".";
+ }catch(error){$("creatorDiscoveryStatus").textContent=error.message;button.disabled=false}
+}
+$("saveCreatorProfile").addEventListener("click",saveCreatorProfile);
+$("refreshCreators").addEventListener("click",loadCreatorDirectory);
+loadCreatorDirectory();
+
 function addAgentLine(name,message){
  const line=document.createElement("div");line.className="chatline";
  const who=document.createElement("b");who.textContent=name+": ";
