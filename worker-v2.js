@@ -177,6 +177,57 @@ export default {
       }
     }
 
+    if (url.pathname === "/agent" && request.method === "POST") {
+      if (!env.GEMINI_API_KEY) return respond({ success: false, error: "AI service is not configured yet. The administrator must add the GEMINI_API_KEY secret." }, 503);
+      let user;
+      try { user = await getSession(request, env); }
+      catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!user) return respond({ success: false, error: "Please sign in to use the Agent Room." }, 401);
+      let body;
+      try { body = await request.json(); } catch { return respond({ success: false, error: "Please send valid JSON." }, 400); }
+      const agentPrompts = {
+        guide: { name: "Community Guide", prompt: "You are the ZENVORA Community Guide. Explain how to use community features and community rules in clear, friendly language." },
+        creator: { name: "Creator Coach", prompt: "You are the ZENVORA Creator Coach. Give practical, honest guidance on planning safe broadcasts, presentation, creativity and positive audience engagement. Never promise fame or income." },
+        safety: { name: "Safety Helper", prompt: "You are the ZENVORA Safety Helper. Promote respectful behavior, privacy and platform safety. For urgent danger, abuse or serious concerns, encourage the user to contact a trusted adult and the platform's human moderators. Do not investigate or collect sensitive personal details." },
+        learning: { name: "Learning Assistant", prompt: "You are the ZENVORA Learning Assistant. Teach digital skills and general learning step by step, using age-appropriate explanations." }
+      };
+      const selected = agentPrompts[String(body.agent || "guide")];
+      if (!selected) return respond({ success: false, error: "Choose a valid ZENVORA assistant." }, 400);
+      const messages = Array.isArray(body.messages) ? body.messages.slice(-8) : [];
+      if (!messages.length || messages.length > 8) return respond({ success: false, error: "Send a message to begin." }, 400);
+      const contents = [];
+      for (const item of messages) {
+        const role = item && item.role === "model" ? "model" : item && item.role === "user" ? "user" : "";
+        const text = String(item && item.text || "").trim();
+        if (!role || !text || text.length > 1200) return respond({ success: false, error: "Each message must be 1–1200 characters." }, 400);
+        contents.push({ role, parts: [{ text }] });
+      }
+      if (contents[contents.length - 1].role !== "user") return respond({ success: false, error: "Your latest message must be from you." }, 400);
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS agent_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, user_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+        const recent = await env.DB.prepare("SELECT COUNT(*) AS total FROM agent_requests WHERE user_id = ? AND created_at >= datetime('now', '-1 minute')").bind(user.id).first();
+        if (Number(recent && recent.total || 0) >= 8) return respond({ success: false, error: "You have reached the short message limit. Please wait a minute and try again." }, 429);
+        await env.DB.prepare("INSERT INTO agent_requests (user_id) VALUES (?)").bind(user.id).run();
+        const aiResponse = await fetch("https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent", {
+          method: "POST",
+          headers: { "Content-Type": "application/json", "x-goog-api-key": env.GEMINI_API_KEY },
+          body: JSON.stringify({
+            systemInstruction: { parts: [{ text: "You are part of ZENVORA, a youth-safe community platform. " + selected.prompt + " Be respectful, accurate, concise and age-appropriate. Do not request passwords, home addresses, phone numbers or other private information. Do not provide sexual content, self-harm descriptions, dangerous instructions, or graphic violence. If unsure, say so. Do not claim to perform actions on the user's account." }] },
+            contents,
+            generationConfig: { temperature: 0.6, maxOutputTokens: 500 }
+          })
+        });
+        const aiData = await aiResponse.json();
+        if (!aiResponse.ok) return respond({ success: false, error: "The AI provider is temporarily unavailable. Please try again later." }, 502);
+        const reply = aiData.candidates && aiData.candidates[0] && aiData.candidates[0].content && aiData.candidates[0].content.parts
+          ? aiData.candidates[0].content.parts.map(part => part.text || "").join("").trim() : "";
+        if (!reply) return respond({ success: false, error: "The assistant did not return a text reply. Please try again." }, 502);
+        return respond({ success: true, agentName: selected.name, reply });
+      } catch (error) {
+        return respond({ success: false, error: "The Agent Room is temporarily unavailable." }, 500);
+      }
+    }
+
     if (url.pathname === "/token" && request.method === "POST") {
       if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
         return respond({ success: false, error: "LiveKit service is not fully configured." }, 503);
