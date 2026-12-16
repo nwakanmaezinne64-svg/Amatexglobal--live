@@ -58,7 +58,7 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 <p>Connect • Share • Entertain • Grow</p>
 </header>
 <nav>
-<a href="#studio">🔴 Go Live</a><a href="#watch">Watch Live</a><a href="#gifts">🎁 Gifts</a><a href="#community">Community</a><a href="#agent-room">🤖 Agent Room</a><a href="#features">Explore</a>
+<a href="#admin" id="adminNav" hidden>Admin Dashboard</a><a href="#studio">🔴 Go Live</a><a href="#watch">Watch Live</a><a href="#gifts">🎁 Gifts</a><a href="#community">Community</a><a href="#agent-room">🤖 Agent Room</a><a href="#features">Explore</a>
 </nav>
 <main>
 <section class="hero">
@@ -75,6 +75,21 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 <div class="row"><input id="accountPassword" type="password" minlength="10" maxlength="128" placeholder="Password (minimum 10 characters)" autocomplete="current-password"></div>
 <div class="row"><button id="registerAccount">Create Account</button><button id="loginAccount" class="secondary">Sign In</button><button id="logoutAccount" class="secondary" hidden>Sign Out</button></div>
 <p class="muted">Use an email address you control. Keep your password private. New accounts start as viewers; creator access must be approved by an administrator.</p>
+</section>
+
+<section class="panel" id="admin" hidden>
+<h2>🛡️ ZENVORA Administrator Dashboard</h2>
+<p class="muted">Private overview. Only accounts with the administrator role can load these figures.</p>
+<div class="grid">
+<div class="stat"><strong id="adminTotal">—</strong><span class="muted">Total accounts</span></div>
+<div class="stat"><strong id="adminCreators">—</strong><span class="muted">Creator accounts</span></div>
+<div class="stat"><strong id="adminViewers">—</strong><span class="muted">Viewer accounts</span></div>
+<div class="stat"><strong id="adminActive">—</strong><span class="muted">Active accounts</span></div>
+</div>
+<h3 style="margin-top:16px">Platform status</h3>
+<p id="adminPlatformStatus" class="muted">Loading administrator overview...</p>
+<button id="refreshAdmin" class="secondary" type="button">Refresh overview</button>
+<p class="muted">This dashboard is read-only. It does not expose member emails, passwords, sessions or private data. Gifts are demo-only and payments are not connected.</p>
 </section>
 
 <section class="panel" id="studio">
@@ -232,8 +247,29 @@ async function refreshAccount(){
   $("logoutAccount").hidden=!currentUser;
   $("registerAccount").disabled=!!currentUser;
   $("loginAccount").disabled=!!currentUser;
+  const isAdmin=!!currentUser&&currentUser.role==="admin";
+  $("admin").hidden=!isAdmin;
+  $("adminNav").hidden=!isAdmin;
+  if(isAdmin)loadAdminOverview();
  }catch(error){$("accountStatus").textContent="Account service is not available yet.";currentUser=null}
 }
+async function loadAdminOverview(){
+ $("adminPlatformStatus").textContent="Loading...";
+ try{
+  const response=await fetch("/admin/overview",{credentials:"same-origin"});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"Administrator overview unavailable.");
+  $("adminTotal").textContent=data.stats.totalAccounts;
+  $("adminCreators").textContent=data.stats.creators;
+  $("adminViewers").textContent=data.stats.viewers;
+  $("adminActive").textContent=data.stats.activeAccounts;
+  $("adminPlatformStatus").textContent="LiveKit: "+(data.platform.liveKit?"configured":"not configured")+" • Gifts: demo only • Payments: not connected";
+ }catch(error){
+  $("adminPlatformStatus").textContent=error.message;
+  ["adminTotal","adminCreators","adminViewers","adminActive"].forEach(id=>$(id).textContent="—");
+ }
+}
+$("refreshAdmin").onclick=loadAdminOverview;
 async function accountAction(path){
  const username=$("accountUsername").value.trim();
  const email=$("accountEmail").value.trim();
