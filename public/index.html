@@ -76,7 +76,8 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 <div class="row"><button id="registerAccount">Create Account</button><button id="loginAccount" class="secondary">Sign In</button><button id="logoutAccount" class="secondary" hidden>Sign Out</button></div>
 <p class="muted">Use an email address you control. Keep your password private. New accounts start as viewers; creator access must be approved by an administrator.</p>
 </section>
-\n<section class="panel" id="studio">
+
+<section class="panel" id="studio">
 <h2>🎥 Creator Broadcasting Studio</h2>
 <p class="status" id="status">● READY TO CONNECT</p>
 <video id="localVideo" autoplay muted playsinline></video>
@@ -238,7 +239,8 @@ $("logoutAccount").onclick=async()=>{
  catch(error){$("accountStatus").textContent="Unable to sign out. Please try again."}
 };
 refreshAccount();
-\nstartButton.onclick=()=>connectLive("creator");watchButton.onclick=()=>connectLive("viewer");endButton.onclick=disconnectLive;leaveButton.onclick=disconnectLive;
+
+startButton.onclick=()=>connectLive("creator");watchButton.onclick=()=>connectLive("viewer");endButton.onclick=disconnectLive;leaveButton.onclick=disconnectLive;
 muteButton.onclick=async()=>{if(!room||role!=="creator")return;try{micOn=!micOn;await room.localParticipant.setMicrophoneEnabled(micOn);muteButton.textContent=micOn?"Mute Microphone":"Unmute Microphone"}catch(error){statusEl.textContent="● MICROPHONE ERROR: "+error.message}};
 cameraButton.onclick=async()=>{if(!room||role!=="creator")return;try{cameraOn=!cameraOn;await room.localParticipant.setCameraEnabled(cameraOn);cameraButton.textContent=cameraOn?"Turn Camera Off":"Turn Camera On"}catch(error){statusEl.textContent="● CAMERA ERROR: "+error.message}};
 $("likeButton").onclick=()=>{$("likes").textContent=++likes;demoNotice("❤️ You liked this live session!")};
