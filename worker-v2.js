@@ -256,6 +256,93 @@ export default {
       }
     }
 
+
+    // ZENVORA creator profiles and follows (D1-backed)
+    const socialPaths = ["/profile", "/discover", "/follow"];
+    if (socialPaths.includes(url.pathname) && !env.DB) {
+      return respond({ success: false, error: "ZENVORA database is not connected." }, 503);
+    }
+    if (socialPaths.includes(url.pathname)) {
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS creator_profiles (user_id TEXT PRIMARY KEY, display_name TEXT NOT NULL, bio TEXT NOT NULL DEFAULT '', category TEXT NOT NULL DEFAULT 'General', is_public INTEGER NOT NULL DEFAULT 1, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(user_id) REFERENCES users(id))").run();
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS creator_follows (follower_id TEXT NOT NULL, creator_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(follower_id, creator_id), FOREIGN KEY(follower_id) REFERENCES users(id), FOREIGN KEY(creator_id) REFERENCES users(id))").run();
+      } catch (error) {
+        return respond({ success: false, error: "Creator Discovery storage is temporarily unavailable." }, 500);
+      }
+    }
+
+    if (url.pathname === "/profile" && request.method === "GET") {
+      let user;
+      try { user = await getSession(request, env); } catch (error) {
+        return respond({ success: false, error: "Unable to verify your account." }, 500);
+      }
+      if (!user) return respond({ success: false, error: "Please sign in to view your creator profile." }, 401);
+      try {
+        const profile = await env.DB.prepare("SELECT display_name, bio, category, is_public, updated_at FROM creator_profiles WHERE user_id = ?").bind(user.id).first();
+        const followers = await env.DB.prepare("SELECT COUNT(*) AS total FROM creator_follows WHERE creator_id = ?").bind(user.id).first();
+        const following = await env.DB.prepare("SELECT COUNT(*) AS total FROM creator_follows WHERE follower_id = ?").bind(user.id).first();
+        return respond({ success: true, eligible: ["creator", "admin"].includes(user.role), profile: profile || null, stats: { followers: Number(followers?.total || 0), following: Number(following?.total || 0) } });
+      } catch (error) { return respond({ success: false, error: "Unable to load your profile." }, 500); }
+    }
+
+    if (url.pathname === "/profile" && request.method === "PUT") {
+      let user;
+      try { user = await getSession(request, env); } catch (error) {
+        return respond({ success: false, error: "Unable to verify your account." }, 500);
+      }
+      if (!user) return respond({ success: false, error: "Please sign in." }, 401);
+      if (!["creator", "admin"].includes(user.role)) return respond({ success: false, error: "Only approved creator accounts can publish a public creator profile." }, 403);
+      let body;
+      try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
+      const displayName = String(body.displayName || "").trim();
+      const bio = String(body.bio || "").trim();
+      const category = String(body.category || "General").trim();
+      const isPublic = body.isPublic === false ? 0 : 1;
+      const allowedCategories = ["General", "Art & Design", "Education", "Gaming", "Music & Talent", "Culture", "Technology", "Lifestyle"];
+      if (!displayName || displayName.length > 40) return respond({ success: false, error: "Display name must be 1–40 characters." }, 400);
+      if (bio.length > 240) return respond({ success: false, error: "Bio must be 240 characters or fewer." }, 400);
+      if (!allowedCategories.includes(category)) return respond({ success: false, error: "Choose a listed creator category." }, 400);
+      try {
+        await env.DB.prepare("INSERT INTO creator_profiles (user_id, display_name, bio, category, is_public, updated_at) VALUES (?, ?, ?, ?, ?, CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET display_name = excluded.display_name, bio = excluded.bio, category = excluded.category, is_public = excluded.is_public, updated_at = CURRENT_TIMESTAMP").bind(user.id, displayName, bio, category, isPublic).run();
+        return respond({ success: true, message: "Creator profile saved.", profile: { displayName, bio, category, isPublic: Boolean(isPublic) } });
+      } catch (error) { return respond({ success: false, error: "Unable to save your profile." }, 500); }
+    }
+
+    if (url.pathname === "/discover" && request.method === "GET") {
+      let viewer = null;
+      try { viewer = await getSession(request, env); } catch (error) {
+        return respond({ success: false, error: "Unable to verify your session." }, 500);
+      }
+      try {
+        const rows = await env.DB.prepare("SELECT u.id, u.username, p.display_name, p.bio, p.category, p.updated_at, (SELECT COUNT(*) FROM creator_follows f WHERE f.creator_id = u.id) AS followers, CASE WHEN ? IS NOT NULL AND EXISTS (SELECT 1 FROM creator_follows mine WHERE mine.follower_id = ? AND mine.creator_id = u.id) THEN 1 ELSE 0 END AS is_following FROM creator_profiles p JOIN users u ON u.id = p.user_id WHERE p.is_public = 1 AND u.status = 'active' AND u.role IN ('creator','admin') ORDER BY followers DESC, p.updated_at DESC LIMIT 60").bind(viewer?.id || null, viewer?.id || null).all();
+        return respond({ success: true, creators: (rows.results || []).map(row => ({ username: row.username, displayName: row.display_name, bio: row.bio, category: row.category, followers: Number(row.followers || 0), isFollowing: Boolean(row.is_following) })) });
+      } catch (error) { return respond({ success: false, error: "Unable to load Creator Discovery." }, 500); }
+    }
+
+    if (url.pathname === "/follow" && (request.method === "POST" || request.method === "DELETE")) {
+      let user;
+      try { user = await getSession(request, env); } catch (error) {
+        return respond({ success: false, error: "Unable to verify your account." }, 500);
+      }
+      if (!user) return respond({ success: false, error: "Please sign in to follow creators." }, 401);
+      let body;
+      try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
+      const username = String(body.username || "").trim();
+      if (!/^[a-zA-Z0-9_]{3,24}$/.test(username)) return respond({ success: false, error: "Enter a valid creator username." }, 400);
+      try {
+        const creator = await env.DB.prepare("SELECT u.id FROM users u JOIN creator_profiles p ON p.user_id = u.id WHERE u.username = ? COLLATE NOCASE AND u.role IN ('creator','admin') AND u.status = 'active' AND p.is_public = 1 LIMIT 1").bind(username).first();
+        if (!creator) return respond({ success: false, error: "That public creator profile was not found." }, 404);
+        if (creator.id === user.id) return respond({ success: false, error: "You cannot follow your own profile." }, 400);
+        if (request.method === "POST") {
+          await env.DB.prepare("INSERT OR IGNORE INTO creator_follows (follower_id, creator_id) VALUES (?, ?)").bind(user.id, creator.id).run();
+        } else {
+          await env.DB.prepare("DELETE FROM creator_follows WHERE follower_id = ? AND creator_id = ?").bind(user.id, creator.id).run();
+        }
+        const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM creator_follows WHERE creator_id = ?").bind(creator.id).first();
+        return respond({ success: true, following: request.method === "POST", followers: Number(count?.total || 0) });
+      } catch (error) { return respond({ success: false, error: "Unable to update your follow right now." }, 500); }
+    }
+
     if (url.pathname === "/admin/overview" && request.method === "GET") {
       let user;
       try { user = await getSession(request, env); }
