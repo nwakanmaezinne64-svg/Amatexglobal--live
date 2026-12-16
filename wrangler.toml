@@ -7,3 +7,8 @@ workers_dev = true
 directory = "./public"
 binding = "ASSETS"
 run_worker_first = true
+
+[[d1_databases]]
+binding = "DB"
+database_name = "zenvora-db"
+database_id = "0f9a3d97-2731-4050-be7b-0c2aa63e7e8e"
