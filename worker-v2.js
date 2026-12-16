@@ -109,7 +109,7 @@ export default {
       const email = String(body.email || "").trim().toLowerCase();
       const password = String(body.password || "");
       if (!/^[a-zA-Z0-9_]{3,24}$/.test(username)) return respond({ success: false, error: "Username must be 3–24 characters and use letters, numbers or underscores." }, 400);
-      if (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return respond({ success: false, error: "Enter a valid email address." }, 400);
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return respond({ success: false, error: "Enter a valid email address." }, 400);
       if (password.length < 10 || password.length > 128) return respond({ success: false, error: "Password must be at least 10 characters." }, 400);
       try {
         const exists = await env.DB.prepare("SELECT id FROM users WHERE email = ? OR username = ? LIMIT 1").bind(email, username).first();
