@@ -199,6 +199,23 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 <div id="memberActivity" class="feature" style="margin-top:14px" aria-live="polite"><h3>Recent demo activity</h3><p class="muted">Your coin-sharing and gift previews will appear here.</p></div>
 </section>
 
+
+<section class="panel" id="daily-tasks">
+<h2>📅 Daily Member Tasks</h2>
+<p class="muted">Complete friendly community and learning activities to earn demo coins. Tasks refresh each day. This preview saves progress only in this browser; rewards are not added to a real member account yet.</p>
+<div class="grid">
+<div class="stat"><strong id="dailyTaskProgress">0 / 4</strong><span class="muted">Tasks completed today</span></div>
+<div class="stat"><strong id="dailyTaskEarned">0</strong><span class="muted">Demo coins earned today</span></div>
+</div>
+<div id="dailyTaskList" style="display:grid;gap:10px;margin-top:14px">
+<div class="feature"><b>📖 Community guide</b><p class="muted">Read the community safety and respect guidance.</p><span class="badge">10 demo coins</span><button type="button" data-daily-task="guide">Mark complete</button></div>
+<div class="feature"><b>🎬 Explore a creator</b><p class="muted">Visit the live and creator sections to learn how ZENVORA works.</p><span class="badge">10 demo coins</span><button type="button" data-daily-task="explore">Mark complete</button></div>
+<div class="feature"><b>💬 Spread kindness</b><p class="muted">Share a positive, respectful message with the community.</p><span class="badge">15 demo coins</span><button type="button" data-daily-task="kindness">Mark complete</button></div>
+<div class="feature"><b>🎓 Learn something</b><p class="muted">Visit Creator Academy and explore a digital skill topic.</p><span class="badge">15 demo coins</span><button type="button" data-daily-task="learn">Mark complete</button></div>
+</div>
+<p id="dailyTaskStatus" class="muted" aria-live="polite">Complete each task once per day. No payment or purchase is required.</p>
+</section>
+
 <section class="panel" id="community">
 <h2>💬 Live Community Chat</h2>
 <div id="chatMessages" aria-live="polite"><div class="chatline"><b>ZENVORA:</b> Welcome! Keep the conversation kind and respectful.</div></div>
@@ -429,6 +446,40 @@ $("sendMemberGift").onclick=()=>{
  recordMemberActivity("🎁 Demo preview: "+giftName+" for @"+recipient+" ("+cost+" demo coins).");
 };
 refreshCoinHub();
+
+
+const dailyTaskDefinitions={guide:10,explore:10,kindness:15,learn:15};
+const dailyTaskDate=new Date().toLocaleDateString("en-CA");
+const dailyTaskStorageKey="zenvora-daily-tasks-"+dailyTaskDate;
+let dailyTaskState={};
+try{dailyTaskState=JSON.parse(localStorage.getItem(dailyTaskStorageKey)||"{}")||{}}catch(error){dailyTaskState={}}
+function renderDailyTasks(){
+ let completed=0,earned=0;
+ Object.entries(dailyTaskDefinitions).forEach(([taskId,reward])=>{
+  const button=document.querySelector('[data-daily-task="'+taskId+'"]');
+  const done=!!dailyTaskState[taskId];
+  if(done){completed++;earned+=reward}
+  if(button){button.disabled=done;button.textContent=done?"✓ Completed today":"Mark complete"}
+ });
+ $("dailyTaskProgress").textContent=completed+" / "+Object.keys(dailyTaskDefinitions).length;
+ $("dailyTaskEarned").textContent=earned.toLocaleString();
+ $("dailyTaskStatus").textContent=completed===4?"🎉 All daily tasks completed. Come back tomorrow for a new set!":"Complete each task once per day. "+(4-completed)+" task(s) remaining.";
+}
+document.querySelectorAll("[data-daily-task]").forEach(button=>{
+ button.addEventListener("click",()=>{
+  const taskId=button.dataset.dailyTask;
+  if(!dailyTaskDefinitions[taskId]||dailyTaskState[taskId])return;
+  dailyTaskState[taskId]=true;
+  try{localStorage.setItem(dailyTaskStorageKey,JSON.stringify(dailyTaskState))}catch(error){}
+  const reward=dailyTaskDefinitions[taskId];
+  demoCoins+=reward;
+  refreshCoinHub();
+  renderDailyTasks();
+  recordMemberActivity("📅 Daily task completed: "+taskId+" (+"+reward+" demo coins).");
+  $("dailyTaskStatus").textContent="Task completed! "+reward+" demo coins added to this browser's preview balance.";
+ });
+});
+renderDailyTasks();
 
 $("likeButton").onclick=()=>{$("likes").textContent=++likes;demoNotice("❤️ You liked this live session!")};
 $("followButton").onclick=()=>{following=!following;if(following)followers++;else followers=Math.max(0,followers-1);$("followerCount").textContent=followers;$("followButton").textContent=following?"✓ Following":"＋ Follow Creator"};
