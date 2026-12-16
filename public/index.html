@@ -352,7 +352,9 @@ async function refreshAccount(){
   $("admin").hidden=!isAdmin;
   $("adminNav").hidden=!isAdmin;
   if(isAdmin)loadAdminOverview();
- }catch(error){$("accountStatus").textContent="Account service is not available yet.";currentUser=null}
+  if(typeof loadCreatorProfile==="function")loadCreatorProfile();
+  if(typeof loadCreatorDirectory==="function")loadCreatorDirectory();
+ }catch(error){$("accountStatus").textContent="Account service is not available yet.";currentUser=null;if(typeof loadCreatorProfile==="function")loadCreatorProfile();if(typeof loadCreatorDirectory==="function")loadCreatorDirectory()}
 }
 async function loadAdminOverview(){
  $("adminPlatformStatus").textContent="Loading...";
