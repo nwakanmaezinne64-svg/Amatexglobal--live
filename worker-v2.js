@@ -92,7 +92,7 @@ export default {
     if (url.pathname === "/health" && request.method === "GET") {
       return respond({
         service: "AmatexGlobal Live",
-        platform: "iTUBE",
+        platform: "ZENVORA",
         version: "2.0",
         status: "online",
         checks: {
@@ -190,7 +190,7 @@ if (
         return respond({
           success: true,
           service: "AmatexGlobal Live",
-          platform: "iTUBE",
+          platform: "ZENVORA",
           room,
           identity,
           role,
