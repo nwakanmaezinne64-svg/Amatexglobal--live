@@ -76,10 +76,148 @@ async function createLiveKitToken({ apiKey, apiSecret, identity, room, canPublis
   return unsigned + "." + base64url(new Uint8Array(signature));
 }
 
+
+function decodeBase64Url(value) {
+  const normalized = value.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized + "=".repeat((4 - normalized.length % 4) % 4);
+  const binary = atob(padded);
+  const bytes = Uint8Array.from(binary, c => c.charCodeAt(0));
+  return new TextDecoder().decode(bytes);
+}
+
+function clearOAuthCookies() {
+  return [
+    "zenvora_oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=0",
+    "zenvora_oauth_nonce=; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=0"
+  ];
+}
+
+async function verifyGoogleIdToken(idToken, clientId, expectedNonce) {
+  const parts = String(idToken || "").split(".");
+  if (parts.length !== 3) throw new Error("Invalid Google identity token.");
+  const header = JSON.parse(decodeBase64Url(parts[0]));
+  const claims = JSON.parse(decodeBase64Url(parts[1]));
+  if (header.alg !== "RS256" || !header.kid) throw new Error("Unsupported Google token signature.");
+  const jwksResponse = await fetch("https://www.googleapis.com/oauth2/v3/certs");
+  if (!jwksResponse.ok) throw new Error("Google signing keys are unavailable.");
+  const jwks = await jwksResponse.json();
+  const jwk = (jwks.keys || []).find(key => key.kid === header.kid && key.kty === "RSA");
+  if (!jwk) throw new Error("Google signing key was not found.");
+  const publicKey = await crypto.subtle.importKey("jwk", jwk, { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const signedContent = new TextEncoder().encode(parts[0] + "." + parts[1]);
+  const signature = Uint8Array.from(atob(parts[2].replace(/-/g, "+").replace(/_/g, "/") + "=".repeat((4 - parts[2].length % 4) % 4)), c => c.charCodeAt(0));
+  const validSignature = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", publicKey, signature, signedContent);
+  const now = Math.floor(Date.now() / 1000);
+  const issuerOK = claims.iss === "https://accounts.google.com" || claims.iss === "accounts.google.com";
+  const audienceOK = claims.aud === clientId || (Array.isArray(claims.aud) && claims.aud.includes(clientId));
+  if (!validSignature || !issuerOK || !audienceOK || !claims.sub || !claims.exp || claims.exp <= now || (claims.iat && claims.iat > now + 60) || claims.nonce !== expectedNonce || claims.email_verified !== true || !claims.email) {
+    throw new Error("Google identity could not be verified.");
+  }
+  return { subject: String(claims.sub), email: String(claims.email).trim().toLowerCase(), name: String(claims.name || "").slice(0, 80) };
+}
+
+async function createGoogleSession(request, env, identity) {
+  await env.DB.prepare("CREATE TABLE IF NOT EXISTS oauth_identities (provider TEXT NOT NULL, provider_user_id TEXT NOT NULL, user_id TEXT NOT NULL, created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, PRIMARY KEY(provider, provider_user_id), FOREIGN KEY(user_id) REFERENCES users(id))").run();
+  let linked = await env.DB.prepare("SELECT user_id FROM oauth_identities WHERE provider = 'google' AND provider_user_id = ? LIMIT 1").bind(identity.subject).first();
+  let userId = linked?.user_id;
+  if (!userId) {
+    const existing = await env.DB.prepare("SELECT id FROM users WHERE email = ? LIMIT 1").bind(identity.email).first();
+    if (existing) {
+      userId = existing.id;
+    } else {
+      const base = (identity.email.split("@")[0].toLowerCase().replace(/[^a-z0-9_]/g, "").replace(/^[^a-z]+/, "").slice(0, 12) || "member");
+      let username = "";
+      for (let attempt = 0; attempt < 8; attempt++) {
+        const suffix = crypto.randomUUID().replace(/-/g, "").slice(0, 7);
+        const candidate = (base.slice(0, 16) + "_" + suffix).slice(0, 24);
+        const taken = await env.DB.prepare("SELECT id FROM users WHERE username = ? COLLATE NOCASE LIMIT 1").bind(candidate).first();
+        if (!taken) { username = candidate; break; }
+      }
+      if (!username) throw new Error("Unable to create a unique username.");
+      const id = randomId();
+      const salt = base64url(crypto.getRandomValues(new Uint8Array(16)));
+      const placeholder = "pbkdf2$210000$" + salt + "$" + base64url(crypto.getRandomValues(new Uint8Array(32)));
+      await env.DB.prepare("INSERT INTO users (id, username, email, password_hash, role, status) VALUES (?, ?, ?, ?, 'viewer', 'active')").bind(id, username, identity.email, placeholder).run();
+      userId = id;
+    }
+    await env.DB.prepare("INSERT OR IGNORE INTO oauth_identities (provider, provider_user_id, user_id) VALUES ('google', ?, ?)").bind(identity.subject, userId).run();
+  }
+  const user = await env.DB.prepare("SELECT id, username, email, role, status FROM users WHERE id = ? LIMIT 1").bind(userId).first();
+  if (!user || user.status !== "active") throw new Error("This ZENVORA account is not active.");
+  const rawToken = base64url(crypto.getRandomValues(new Uint8Array(32)));
+  const tokenHash = await sha256(rawToken);
+  await env.DB.prepare("DELETE FROM sessions WHERE expires_at <= CURRENT_TIMESTAMP").run();
+  await env.DB.prepare("INSERT INTO sessions (id, user_id, token_hash, expires_at) VALUES (?, ?, ?, datetime('now', '+7 days'))").bind(randomId(), user.id, tokenHash).run();
+  return { user: { id: user.id, username: user.username, email: user.email, role: user.role }, cookie: sessionCookie(rawToken, 604800) };
+}
+
 export default {
   async fetch(request, env) {
     const url = new URL(request.url);
     if (request.method === "OPTIONS") return new Response(null, { status: 204, headers: corsHeaders });
+
+
+    if (url.pathname === "/auth/google" && request.method === "GET") {
+      if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return respond({ success: false, error: "Google sign-in is not configured." }, 503);
+      const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
+      const redirectUri = new URL("/auth/google/callback", url.origin).toString();
+      const googleUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
+      googleUrl.search = new URLSearchParams({
+        client_id: env.GOOGLE_CLIENT_ID,
+        redirect_uri: redirectUri,
+        response_type: "code",
+        scope: "openid email profile",
+        state,
+        nonce,
+        prompt: "select_account"
+      }).toString();
+      return new Response(null, { status: 302, headers: {
+        "Location": googleUrl.toString(),
+        "Set-Cookie": [
+          "zenvora_oauth_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=600",
+          "zenvora_oauth_nonce=" + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=600"
+        ]
+      }});
+    }
+
+    if (url.pathname === "/auth/google/callback" && request.method === "GET") {
+      const stateCookie = getCookie(request, "zenvora_oauth_state");
+      const nonceCookie = getCookie(request, "zenvora_oauth_nonce");
+      const code = url.searchParams.get("code");
+      const state = url.searchParams.get("state");
+      const clearCookies = clearOAuthCookies();
+      if (!stateCookie || !nonceCookie || !state || state !== stateCookie || !code) {
+        return new Response(null, { status: 302, headers: { "Location": "/?google_login=failed", "Set-Cookie": clearCookies } });
+      }
+      if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
+        return new Response(null, { status: 302, headers: { "Location": "/?google_login=unavailable", "Set-Cookie": clearCookies } });
+      }
+      try {
+        const redirectUri = new URL("/auth/google/callback", url.origin).toString();
+        const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
+          method: "POST",
+          headers: { "Content-Type": "application/x-www-form-urlencoded" },
+          body: new URLSearchParams({
+            code,
+            client_id: env.GOOGLE_CLIENT_ID,
+            client_secret: env.GOOGLE_CLIENT_SECRET,
+            redirect_uri: redirectUri,
+            grant_type: "authorization_code"
+          })
+        });
+        const tokenData = await tokenResponse.json();
+        if (!tokenResponse.ok || !tokenData.id_token) throw new Error("Google token exchange failed.");
+        const identity = await verifyGoogleIdToken(tokenData.id_token, env.GOOGLE_CLIENT_ID, nonceCookie);
+        const session = await createGoogleSession(request, env, identity);
+        return new Response(null, { status: 302, headers: {
+          "Location": "/?google_login=success",
+          "Set-Cookie": [session.cookie, ...clearCookies]
+        }});
+      } catch (error) {
+        return new Response(null, { status: 302, headers: { "Location": "/?google_login=failed", "Set-Cookie": clearCookies } });
+      }
+    }
 
     if (url.pathname === "/health" && request.method === "GET") {
       return respond({
