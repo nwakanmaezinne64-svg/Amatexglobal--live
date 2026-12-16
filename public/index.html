@@ -4,7 +4,7 @@
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#071426">
-<title>AmatexGlobal Live | iTUBE</title>
+<title>AmatexGlobal Live | ZENVORA</title>
 <script src="https://cdn.jsdelivr.net/npm/livekit-client/dist/livekit-client.umd.min.js"></script>
 <style>
 :root{--bg:#061326;--panel:#102746;--panel2:#15365d;--blue:#1687ff;--cyan:#62d5ff;--gold:#ffd166;--muted:#a9bfd8;--line:#285078}
@@ -54,7 +54,7 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 </head>
 <body>
 <header>
-<h1>✨ AMATEXGLOBAL iTUBE</h1>
+<h1>✨ AMATEXGLOBAL ZENVORA</h1>
 <p>Connect • Share • Entertain • Grow</p>
 </header>
 <nav>
@@ -97,7 +97,7 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 </section>
 
 <section class="panel" id="gifts">
-<h2>🎁 iTUBE Gift Gallery</h2>
+<h2>🎁 ZENVORA Gift Gallery</h2>
 <p class="muted">Tap a gift to preview a celebration. These are demo gifts only; no coins are charged and no money is transferred.</p>
 <div class="grid" id="giftGrid">
 <div class="gift" data-gift="Star" data-emoji="⭐"><span class="emoji">⭐</span><b>Shining Star</b><small>10 demo coins</small></div>
@@ -116,7 +116,7 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 
 <section class="panel" id="community">
 <h2>💬 Live Community Chat</h2>
-<div id="chatMessages" aria-live="polite"><div class="chatline"><b>iTUBE:</b> Welcome! Keep the conversation kind and respectful.</div></div>
+<div id="chatMessages" aria-live="polite"><div class="chatline"><b>ZENVORA:</b> Welcome! Keep the conversation kind and respectful.</div></div>
 <div class="row" style="margin-top:10px">
 <input id="chatInput" maxlength="180" placeholder="Write a friendly message..." aria-label="Chat message">
 <button id="sendChat">Send</button>
@@ -125,7 +125,7 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 </section>
 
 <section class="panel" id="features">
-<h2>🌟 Explore iTUBE</h2>
+<h2>🌟 Explore ZENVORA</h2>
 <div class="grid">
 <div class="feature"><h3>🏆 Fan Leaderboard</h3><p class="muted">Celebrate supportive community members.</p><div id="leaderboard">1. You — 0 demo points</div></div>
 <div class="feature"><h3>⚔️ Live Challenges</h3><p class="muted">Friendly creator challenges and audience polls.</p><button class="secondary" onclick="demoNotice('Live Challenges are a planned feature.')">Explore</button></div>
@@ -137,8 +137,8 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 </section>
 
 <section class="panel">
-<h2>About iTUBE</h2>
-<p>iTUBE is an AmatexGlobal platform for creators, viewers, education, entertainment and business broadcasting.</p>
+<h2>About ZENVORA</h2>
+<p>ZENVORA is an AmatexGlobal platform for creators, viewers, education, entertainment and business broadcasting.</p>
 </section>
 </main>
 <footer>© 2026 AmatexGlobal. All rights reserved.</footer>
@@ -159,12 +159,12 @@ async function connectLive(type){
  if(room)await disconnectLive();
  if(!window.LivekitClient){statusEl.textContent="● LiveKit library failed to load.";return}
  let creatorSecret="";
- if(type==="creator"){creatorSecret=prompt("Enter your private iTUBE creator access password:");if(!creatorSecret){statusEl.textContent="● Creator connection cancelled.";return}}
+ if(type==="creator"){creatorSecret=prompt("Enter your private ZENVORA creator access password:");if(!creatorSecret){statusEl.textContent="● Creator connection cancelled.";return}}
  role=type;statusEl.textContent="● REQUESTING ACCESS TOKEN...";viewerStatus.textContent="Connecting...";startButton.disabled=true;watchButton.disabled=true;
  try{
   const headers={"Content-Type":"application/json"};
   if(type==="creator")headers["Authorization"]="Bearer "+creatorSecret;
-  const response=await fetch("/token",{method:"POST",headers,body:JSON.stringify({room:ROOM_NAME,identity:"itube-"+type+"-"+crypto.randomUUID(),role:type})});
+  const response=await fetch("/token",{method:"POST",headers,body:JSON.stringify({room:ROOM_NAME,identity:"ZENVORA-"+type+"-"+crypto.randomUUID(),role:type})});
   let data;try{data=await response.json()}catch{throw new Error("The token service returned an invalid response.")}
   if(!response.ok||!data.success)throw new Error(data.error||"Token request failed. HTTP "+response.status);
   if(!data.token||!data.serverUrl)throw new Error("The server did not return a valid connection token.");
@@ -179,12 +179,12 @@ async function connectLive(type){
    await room.localParticipant.enableCameraAndMicrophone();
    room.localParticipant.videoTrackPublications.forEach(publication=>{if(publication.track)publication.track.attach(localVideo)});
    statusEl.textContent="● YOU ARE LIVE";viewerStatus.textContent="Creator is broadcasting.";muteButton.disabled=false;cameraButton.disabled=false;
-  }else{statusEl.textContent="● CONNECTED TO LIVE ROOM";viewerStatus.textContent="Successfully connected to iTUBE Live."}
+  }else{statusEl.textContent="● CONNECTED TO LIVE ROOM";viewerStatus.textContent="Successfully connected to ZENVORA Live."}
   endButton.disabled=false;leaveButton.disabled=false;updateViewers();
  }catch(error){
   statusEl.textContent="● CONNECTION FAILED: "+error.message;viewerStatus.textContent="Unable to connect. Please try again.";
   if(room){try{await room.disconnect()}catch(e){console.error(e)}room=null}
-  role=null;localVideo.srcObject=null;remoteVideos.replaceChildren();resetButtons();$("viewers").textContent="0";console.error("iTUBE connection error:",error);
+  role=null;localVideo.srcObject=null;remoteVideos.replaceChildren();resetButtons();$("viewers").textContent="0";console.error("ZENVORA connection error:",error);
  }
 }
 async function disconnectLive(){
