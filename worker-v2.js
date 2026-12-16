@@ -172,13 +172,10 @@ export default {
         nonce,
         prompt: "select_account"
       }).toString();
-      return new Response(null, { status: 302, headers: {
-        "Location": googleUrl.toString(),
-        "Set-Cookie": [
-          "zenvora_oauth_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=600",
-          "zenvora_oauth_nonce=" + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=600"
-        ]
-      }});
+      const headers = new Headers({ "Location": googleUrl.toString() });
+      headers.append("Set-Cookie", "zenvora_oauth_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=600");
+      headers.append("Set-Cookie", "zenvora_oauth_nonce=" + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=600");
+      return new Response(null, { status: 302, headers });
     }
 
     if (url.pathname === "/auth/google/callback" && request.method === "GET") {
@@ -188,7 +185,9 @@ export default {
       const state = url.searchParams.get("state");
       const clearCookies = clearOAuthCookies();
       if (!stateCookie || !nonceCookie || !state || state !== stateCookie || !code) {
-        return new Response(null, { status: 302, headers: { "Location": "/?google_login=failed", "Set-Cookie": clearCookies } });
+        const headers = new Headers({ "Location": "/?google_login=failed" });
+        for (const cookie of clearCookies) headers.append("Set-Cookie", cookie);
+        return new Response(null, { status: 302, headers });
       }
       if (!env.DB || !env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) {
         return new Response(null, { status: 302, headers: { "Location": "/?google_login=unavailable", "Set-Cookie": clearCookies } });
@@ -210,10 +209,10 @@ export default {
         if (!tokenResponse.ok || !tokenData.id_token) throw new Error("Google token exchange failed.");
         const identity = await verifyGoogleIdToken(tokenData.id_token, env.GOOGLE_CLIENT_ID, nonceCookie);
         const session = await createGoogleSession(request, env, identity);
-        return new Response(null, { status: 302, headers: {
-          "Location": "/?google_login=success",
-          "Set-Cookie": [session.cookie, ...clearCookies]
-        }});
+        const headers = new Headers({ "Location": "/?google_login=success" });
+        headers.append("Set-Cookie", session.cookie);
+        for (const cookie of clearCookies) headers.append("Set-Cookie", cookie);
+        return new Response(null, { status: 302, headers });
       } catch (error) {
         return new Response(null, { status: 302, headers: { "Location": "/?google_login=failed", "Set-Cookie": clearCookies } });
       }
