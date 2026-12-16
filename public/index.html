@@ -137,15 +137,23 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 
 <section class="panel" id="agent-room">
 <h2>🤖 ZENVORA Agent Room</h2>
-<p>Meet the planned AI helpers for the ZENVORA community. Each agent will have a defined role and clear limits.</p>
+<p>Choose an AI helper and ask a question. Sign in is required.</p>
 <div class="grid">
-<div class="feature"><h3>🧭 Community Guide</h3><p class="muted">Helps members find features, understand community rules and get started.</p><span class="badge">Coming soon</span></div>
-<div class="feature"><h3>🎬 Creator Coach</h3><p class="muted">Offers guidance on planning broadcasts, improving presentation and building a positive audience.</p><span class="badge">Coming soon</span></div>
-<div class="feature"><h3>🛡️ Safety Helper</h3><p class="muted">Explains reporting, blocking and respectful community practices. Urgent safety reports must go to a human moderator.</p><span class="badge">Coming soon</span></div>
-<div class="feature"><h3>📚 Learning Assistant</h3><p class="muted">Supports learning, digital skills and creator education.</p><span class="badge">Coming soon</span></div>
+<div class="feature"><h3>🧭 Community Guide</h3><p class="muted">Find features and understand community rules.</p></div>
+<div class="feature"><h3>🎬 Creator Coach</h3><p class="muted">Plan broadcasts and improve your presentation.</p></div>
+<div class="feature"><h3>🛡️ Safety Helper</h3><p class="muted">Learn about respectful community practices and getting help.</p></div>
+<div class="feature"><h3>📚 Learning Assistant</h3><p class="muted">Explore learning and digital skills.</p></div>
 </div>
-<p id="agentRoomStatus" class="status">● AI service not connected</p>
-<p class="muted">This is the Agent Room section and role directory. AI conversations are not active yet; no messages are sent or stored here. An approved AI service and server-side controls must be connected before chat is enabled.</p>
+<p id="agentRoomStatus" class="status">● Checking AI service...</p>
+<label for="agentChoice" class="muted">Choose your assistant</label>
+<select id="agentChoice" style="width:100%;padding:12px;margin:8px 0;border-radius:10px;background:#071a30;color:white;border:1px solid #38648b">
+<option value="guide">Community Guide</option><option value="creator">Creator Coach</option><option value="safety">Safety Helper</option><option value="learning">Learning Assistant</option>
+</select>
+<div id="agentMessages" aria-live="polite" style="min-height:110px;max-height:300px;overflow:auto;background:#071a30;border:1px solid #24496e;border-radius:12px;padding:12px;margin:10px 0">
+<div class="chatline"><b>ZENVORA AI:</b> Welcome! Sign in to start a conversation. Do not share passwords, private contact details or sensitive information.</div>
+</div>
+<div class="row"><input id="agentInput" maxlength="1200" placeholder="Ask your assistant a question..." aria-label="Message to ZENVORA AI"><button id="agentSend">Send</button></div>
+<p class="muted">AI replies are for general information and learning. They are not a substitute for a trusted adult, professional advice or human moderation. Messages are sent to the AI provider to generate replies; avoid sharing personal or sensitive information.</p>
 </section>
 
 <section class="panel" id="features">
@@ -253,6 +261,36 @@ $("logoutAccount").onclick=async()=>{
  catch(error){$("accountStatus").textContent="Unable to sign out. Please try again."}
 };
 refreshAccount();
+
+const agentHistory=[];
+function addAgentLine(name,message){
+ const line=document.createElement("div");line.className="chatline";
+ const who=document.createElement("b");who.textContent=name+": ";
+ line.append(who,document.createTextNode(message));
+ $("agentMessages").appendChild(line);$("agentMessages").scrollTop=$("agentMessages").scrollHeight;
+}
+async function sendAgentMessage(){
+ const input=$("agentInput"),message=input.value.trim();
+ if(!message)return;
+ if(!currentUser){$("agentRoomStatus").textContent="● Please sign in to use the Agent Room.";$("account").scrollIntoView({behavior:"smooth"});return}
+ const send=$("agentSend");send.disabled=true;$("agentRoomStatus").textContent="● Thinking...";
+ addAgentLine("You",message);input.value="";
+ const agent= $("agentChoice").value;
+ agentHistory.push({role:"user",text:message});
+ try{
+  const response=await fetch("/agent",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({agent,messages:agentHistory.slice(-8)})});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"The assistant could not respond.");
+  addAgentLine(data.agentName||"ZENVORA AI",data.reply);
+  agentHistory.push({role:"model",text:data.reply});
+  $("agentRoomStatus").textContent="● AI assistant connected";
+ }catch(error){
+  addAgentLine("ZENVORA AI",error.message);
+  $("agentRoomStatus").textContent="● AI temporarily unavailable";
+ }finally{send.disabled=false}
+}
+$("agentSend").onclick=sendAgentMessage;
+$("agentInput").addEventListener("keydown",event=>{if(event.key==="Enter")sendAgentMessage()});
 
 startButton.onclick=()=>connectLive("creator");watchButton.onclick=()=>connectLive("viewer");endButton.onclick=disconnectLive;leaveButton.onclick=disconnectLive;
 muteButton.onclick=async()=>{if(!room||role!=="creator")return;try{micOn=!micOn;await room.localParticipant.setMicrophoneEnabled(micOn);muteButton.textContent=micOn?"Mute Microphone":"Unmute Microphone"}catch(error){statusEl.textContent="● MICROPHONE ERROR: "+error.message}};
