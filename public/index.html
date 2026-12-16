@@ -163,6 +163,42 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 <div id="giftFeed" aria-live="polite">✨ Gift celebrations will appear here.</div>
 </section>
 
+
+<section class="panel" id="coin-hub">
+<h2>🪙 ZENVORA Member Coin Hub</h2>
+<p class="muted">Demo-only preview of member-to-member coin sharing and gifting. These coins have no cash value: no purchases, cash-outs, payments or real transfers are enabled.</p>
+<div class="grid">
+<div class="stat"><strong id="demoCoinBalance">1,000</strong><span class="muted">Your demo coin balance</span></div>
+<div class="stat"><strong id="demoCoinsSent">0</strong><span class="muted">Demo coins shared</span></div>
+<div class="stat"><strong id="demoGiftsSent">0</strong><span class="muted">Demo gifts sent</span></div>
+</div>
+<div class="feature" style="margin-top:14px">
+<h3>↗️ Share coins with a member</h3>
+<label class="muted" for="coinRecipient">Member username</label>
+<input id="coinRecipient" maxlength="24" placeholder="Enter member username">
+<label class="muted" for="coinAmount">Amount of demo coins</label>
+<input id="coinAmount" type="number" min="1" max="500" step="1" placeholder="Example: 25">
+<button id="shareCoins" type="button">Preview coin sharing</button>
+<p class="muted" id="coinShareStatus" aria-live="polite">Local demo only; no other account receives coins.</p>
+</div>
+<div class="feature" style="margin-top:14px">
+<h3>🎁 Gift another member</h3>
+<label class="muted" for="memberGiftRecipient">Member username</label>
+<input id="memberGiftRecipient" maxlength="24" placeholder="Enter member username">
+<label class="muted" for="memberGiftChoice">Choose a gift</label>
+<select id="memberGiftChoice" style="width:100%;padding:12px;margin:8px 0;border-radius:10px;background:#151326;color:white;border:1px solid #59447F">
+<option value="Star|10">⭐ Shining Star — 10 demo coins</option>
+<option value="Coffee|20">☕ Hot Coffee — 20 demo coins</option>
+<option value="Diamond|50">💎 Blue Diamond — 50 demo coins</option>
+<option value="Flowers|100">💐 Flower Bouquet — 100 demo coins</option>
+<option value="Royal Crown|250">👑 Royal Crown — 250 demo coins</option>
+</select>
+<button id="sendMemberGift" class="gold" type="button">Preview member gift</button>
+<p class="muted" id="memberGiftStatus" aria-live="polite">Gift previews only; no real gift or coin transfer occurs.</p>
+</div>
+<div id="memberActivity" class="feature" style="margin-top:14px" aria-live="polite"><h3>Recent demo activity</h3><p class="muted">Your coin-sharing and gift previews will appear here.</p></div>
+</section>
+
 <section class="panel" id="community">
 <h2>💬 Live Community Chat</h2>
 <div id="chatMessages" aria-live="polite"><div class="chatline"><b>ZENVORA:</b> Welcome! Keep the conversation kind and respectful.</div></div>
@@ -355,6 +391,45 @@ $("agentInput").addEventListener("keydown",event=>{if(event.key==="Enter")sendAg
 startButton.onclick=()=>connectLive("creator");watchButton.onclick=()=>connectLive("viewer");endButton.onclick=disconnectLive;leaveButton.onclick=disconnectLive;
 muteButton.onclick=async()=>{if(!room||role!=="creator")return;try{micOn=!micOn;await room.localParticipant.setMicrophoneEnabled(micOn);muteButton.textContent=micOn?"Mute Microphone":"Unmute Microphone"}catch(error){statusEl.textContent="● MICROPHONE ERROR: "+error.message}};
 cameraButton.onclick=async()=>{if(!room||role!=="creator")return;try{cameraOn=!cameraOn;await room.localParticipant.setCameraEnabled(cameraOn);cameraButton.textContent=cameraOn?"Turn Camera Off":"Turn Camera On"}catch(error){statusEl.textContent="● CAMERA ERROR: "+error.message}};
+
+let demoCoins=1000,demoCoinsSentCount=0,demoGiftsSentCount=0;
+function recordMemberActivity(message){
+ const line=document.createElement("p");line.className="muted";line.textContent=message;
+ const activity=$("memberActivity");
+ if(activity.children.length===1)activity.appendChild(line);
+ else activity.insertBefore(line,activity.children[1]||null);
+ while(activity.children.length>6)activity.removeChild(activity.lastChild);
+}
+function refreshCoinHub(){
+ $("demoCoinBalance").textContent=demoCoins.toLocaleString();
+ $("demoCoinsSent").textContent=demoCoinsSentCount.toLocaleString();
+ $("demoGiftsSent").textContent=demoGiftsSentCount.toLocaleString();
+}
+$("shareCoins").onclick=()=>{
+ const recipient=$("coinRecipient").value.trim().replace(/^@/,"");
+ const amount=Number($("coinAmount").value);
+ if(!/^[a-zA-Z0-9_]{2,24}$/.test(recipient)){$("coinShareStatus").textContent="Enter a valid username (2–24 letters, numbers or underscores).";return}
+ if(!Number.isInteger(amount)||amount<1||amount>500){$("coinShareStatus").textContent="Enter a whole number from 1 to 500 demo coins.";return}
+ if(amount>demoCoins){$("coinShareStatus").textContent="Not enough demo coins in this preview balance.";return}
+ if(currentUser&&recipient.toLowerCase()===String(currentUser.username).toLowerCase()){$("coinShareStatus").textContent="Choose another member username.";return}
+ demoCoins-=amount;demoCoinsSentCount+=amount;refreshCoinHub();
+ $("coinShareStatus").textContent="Demo preview: "+amount+" coins marked as shared with @"+recipient+". No other account received coins.";
+ recordMemberActivity("↗️ Demo preview: "+amount+" coins shared with @"+recipient+".");
+ $("coinAmount").value="";
+};
+$("sendMemberGift").onclick=()=>{
+ const recipient=$("memberGiftRecipient").value.trim().replace(/^@/,"");
+ const [giftName,costText]=$("memberGiftChoice").value.split("|");
+ const cost=Number(costText);
+ if(!/^[a-zA-Z0-9_]{2,24}$/.test(recipient)){$("memberGiftStatus").textContent="Enter a valid username (2–24 letters, numbers or underscores).";return}
+ if(currentUser&&recipient.toLowerCase()===String(currentUser.username).toLowerCase()){$("memberGiftStatus").textContent="Choose another member username.";return}
+ if(cost>demoCoins){$("memberGiftStatus").textContent="Not enough demo coins in this preview balance.";return}
+ demoCoins-=cost;demoGiftsSentCount++;refreshCoinHub();
+ $("memberGiftStatus").textContent="Demo preview: "+giftName+" prepared for @"+recipient+". No real gift or coin transfer occurred.";
+ recordMemberActivity("🎁 Demo preview: "+giftName+" for @"+recipient+" ("+cost+" demo coins).");
+};
+refreshCoinHub();
+
 $("likeButton").onclick=()=>{$("likes").textContent=++likes;demoNotice("❤️ You liked this live session!")};
 $("followButton").onclick=()=>{following=!following;if(following)followers++;else followers=Math.max(0,followers-1);$("followerCount").textContent=followers;$("followButton").textContent=following?"✓ Following":"＋ Follow Creator"};
 document.querySelectorAll(".gift").forEach(card=>card.addEventListener("click",()=>{const name=card.dataset.gift,emoji=card.dataset.emoji;giftPoints+=10;$("giftFeed").textContent=emoji+"  You sent a "+name+"! (demo celebration)";$("leaderboard").textContent="1. You — "+giftPoints+" demo points";demoNotice(emoji+" "+name+" gift preview!")}));
