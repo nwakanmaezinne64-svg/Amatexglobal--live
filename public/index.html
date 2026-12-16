@@ -67,7 +67,16 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 <div style="margin-top:14px"><span class="badge">🌍 Global community</span><span class="badge">⭐ Fan moments</span><span class="badge">💎 Virtual gifts demo</span></div>
 </section>
 
-<section class="panel" id="studio">
+
+<section class="panel" id="account">
+<h2>🔐 ZENVORA Account</h2>
+<p id="accountStatus" class="muted">Create an account or sign in. Creator broadcasting requires an approved creator account.</p>
+<div class="row"><input id="accountUsername" maxlength="24" placeholder="Username (for registration)" autocomplete="username"><input id="accountEmail" type="email" maxlength="254" placeholder="Email address" autocomplete="email"></div>
+<div class="row"><input id="accountPassword" type="password" minlength="10" maxlength="128" placeholder="Password (minimum 10 characters)" autocomplete="current-password"></div>
+<div class="row"><button id="registerAccount">Create Account</button><button id="loginAccount" class="secondary">Sign In</button><button id="logoutAccount" class="secondary" hidden>Sign Out</button></div>
+<p class="muted">Use an email address you control. Keep your password private. New accounts start as viewers; creator access must be approved by an administrator.</p>
+</section>
+\n<section class="panel" id="studio">
 <h2>🎥 Creator Broadcasting Studio</h2>
 <p class="status" id="status">● READY TO CONNECT</p>
 <video id="localVideo" autoplay muted playsinline></video>
@@ -147,7 +156,7 @@ footer{text-align:center;padding:25px;color:var(--muted)}
 <script>
 const {Room,RoomEvent,Track}=LivekitClient;
 const ROOM_NAME="amatexglobal-main-live";
-let room=null,role=null,micOn=true,cameraOn=true,likes=0,followers=0,giftPoints=0,following=false;
+let room=null,role=null,micOn=true,cameraOn=true,likes=0,followers=0,giftPoints=0,following=false,currentUser=null;
 const $=id=>document.getElementById(id);
 const statusEl=$("status"),viewerStatus=$("viewerStatus"),localVideo=$("localVideo"),remoteVideos=$("remoteVideos");
 const startButton=$("startLive"),endButton=$("endLive"),watchButton=$("watchLive"),leaveButton=$("leaveLive"),muteButton=$("muteMic"),cameraButton=$("camera");
@@ -158,13 +167,10 @@ function resetButtons(){startButton.disabled=false;endButton.disabled=true;watch
 async function connectLive(type){
  if(room)await disconnectLive();
  if(!window.LivekitClient){statusEl.textContent="● LiveKit library failed to load.";return}
- let creatorSecret="";
- if(type==="creator"){creatorSecret=prompt("Enter your private ZENVORA creator access password:");if(!creatorSecret){statusEl.textContent="● Creator connection cancelled.";return}}
+ if(type==="creator" && !currentUser){statusEl.textContent="● Please sign in before broadcasting."; $("account").scrollIntoView({behavior:"smooth"});return}
  role=type;statusEl.textContent="● REQUESTING ACCESS TOKEN...";viewerStatus.textContent="Connecting...";startButton.disabled=true;watchButton.disabled=true;
  try{
-  const headers={"Content-Type":"application/json"};
-  if(type==="creator")headers["Authorization"]="Bearer "+creatorSecret;
-  const response=await fetch("/token",{method:"POST",headers,body:JSON.stringify({room:ROOM_NAME,identity:"ZENVORA-"+type+"-"+crypto.randomUUID(),role:type})});
+  const response=await fetch("/token",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({room:ROOM_NAME,role:type})});
   let data;try{data=await response.json()}catch{throw new Error("The token service returned an invalid response.")}
   if(!response.ok||!data.success)throw new Error(data.error||"Token request failed. HTTP "+response.status);
   if(!data.token||!data.serverUrl)throw new Error("The server did not return a valid connection token.");
@@ -193,7 +199,46 @@ async function disconnectLive(){
  muteButton.textContent="Mute Microphone";cameraButton.textContent="Turn Camera Off";$("viewers").textContent="0";resetButtons();
  statusEl.textContent="● DISCONNECTED";viewerStatus.textContent="You have left the live room.";
 }
-startButton.onclick=()=>connectLive("creator");watchButton.onclick=()=>connectLive("viewer");endButton.onclick=disconnectLive;leaveButton.onclick=disconnectLive;
+
+async function refreshAccount(){
+ try{
+  const response=await fetch("/me",{credentials:"same-origin"});
+  const data=await response.json();
+  currentUser=response.ok&&data.success?data.user:null;
+  $("accountStatus").textContent=currentUser?("Signed in as "+currentUser.username+" • Role: "+currentUser.role):"Not signed in. Create an account or sign in.";
+  $("logoutAccount").hidden=!currentUser;
+  $("registerAccount").disabled=!!currentUser;
+  $("loginAccount").disabled=!!currentUser;
+ }catch(error){$("accountStatus").textContent="Account service is not available yet.";currentUser=null}
+}
+async function accountAction(path){
+ const username=$("accountUsername").value.trim();
+ const email=$("accountEmail").value.trim();
+ const password=$("accountPassword").value;
+ const payload=path==="/register"?{username,email,password}:{email,password};
+ $("accountStatus").textContent="Please wait...";
+ try{
+  const response=await fetch(path,{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify(payload)});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"Request failed.");
+  if(path==="/register"){
+   $("accountStatus").textContent="Account created. Please sign in.";
+   $("accountPassword").value="";
+  }else{
+   $("accountPassword").value="";
+   await refreshAccount();
+   $("accountStatus").textContent="Welcome, "+(currentUser?.username||"member")+". You are signed in.";
+  }
+ }catch(error){$("accountStatus").textContent=error.message}
+}
+$("registerAccount").onclick=()=>accountAction("/register");
+$("loginAccount").onclick=()=>accountAction("/login");
+$("logoutAccount").onclick=async()=>{
+ try{await fetch("/logout",{method:"POST",credentials:"same-origin"});currentUser=null;await refreshAccount();$("accountStatus").textContent="You are signed out."}
+ catch(error){$("accountStatus").textContent="Unable to sign out. Please try again."}
+};
+refreshAccount();
+\nstartButton.onclick=()=>connectLive("creator");watchButton.onclick=()=>connectLive("viewer");endButton.onclick=disconnectLive;leaveButton.onclick=disconnectLive;
 muteButton.onclick=async()=>{if(!room||role!=="creator")return;try{micOn=!micOn;await room.localParticipant.setMicrophoneEnabled(micOn);muteButton.textContent=micOn?"Mute Microphone":"Unmute Microphone"}catch(error){statusEl.textContent="● MICROPHONE ERROR: "+error.message}};
 cameraButton.onclick=async()=>{if(!room||role!=="creator")return;try{cameraOn=!cameraOn;await room.localParticipant.setCameraEnabled(cameraOn);cameraButton.textContent=cameraOn?"Turn Camera Off":"Turn Camera On"}catch(error){statusEl.textContent="● CAMERA ERROR: "+error.message}};
 $("likeButton").onclick=()=>{$("likes").textContent=++likes;demoNotice("❤️ You liked this live session!")};
