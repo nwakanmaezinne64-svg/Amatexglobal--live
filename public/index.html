@@ -114,7 +114,15 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 <h3 style="margin-top:16px">Platform status</h3>
 <p id="adminPlatformStatus" class="muted">Loading administrator overview...</p>
 <button id="refreshAdmin" class="secondary" type="button">Refresh overview</button>
-<p class="muted">This dashboard is read-only. It does not expose member emails, passwords, sessions or private data. Gifts are demo-only and payments are not connected.</p>
+<h3 style="margin-top:18px">Creator access requests</h3>
+<p class="muted">Review member applications before granting creator broadcasting access.</p>
+<div id="adminCreatorRequests" class="grid" aria-live="polite">Loading requests…</div>
+<button id="refreshCreatorRequests" class="secondary" type="button">Refresh requests</button>
+<h3 style="margin-top:18px">Recent platform activity</h3>
+<p class="muted">Shows creator-request submissions and administrator decisions—not private messages or passwords.</p>
+<div id="adminActivity" class="grid" aria-live="polite">Loading activity…</div>
+<button id="refreshAdminActivity" class="secondary" type="button">Refresh activity</button>
+<p class="muted">Member passwords, private messages and session tokens are never displayed. Gifts are demo-only and payments are not connected.</p>
 </section>
 
 <section class="panel" id="studio">
@@ -162,6 +170,13 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 <p id="creatorProfileStatus" class="muted" aria-live="polite"></p>
 </div>
 <div id="creatorSignInNote" class="feature">Sign in to see your profile settings and follow creators. Only approved creator accounts can publish profiles.</div>
+<div id="creatorRequestBox" class="feature" hidden>
+<h3>Request creator access</h3>
+<p class="muted">Send a short application for administrator review. Do not include private contact details.</p>
+<textarea id="creatorRequestNote" maxlength="300" rows="3" placeholder="Tell the administrator what kind of content you plan to create." style="width:100%;margin:8px 0;padding:12px;border-radius:10px"></textarea>
+<button id="submitCreatorRequest" type="button">Submit creator request</button>
+<p id="creatorRequestStatus" class="muted" aria-live="polite"></p>
+</div>
 <div class="row" style="justify-content:space-between;align-items:center;margin-top:14px">
 <h3 style="margin:8px 0">Featured creators</h3><button id="refreshCreators" class="secondary" type="button">Refresh creators</button>
 </div>
@@ -352,7 +367,7 @@ async function refreshAccount(){
   const isAdmin=!!currentUser&&currentUser.role==="admin";
   $("admin").hidden=!isAdmin;
   $("adminNav").hidden=!isAdmin;
-  if(isAdmin)loadAdminOverview();
+  if(isAdmin){loadAdminOverview();loadCreatorRequests();loadAdminActivity();}
   if(typeof loadCreatorProfile==="function")loadCreatorProfile();
   if(typeof loadCreatorDirectory==="function")loadCreatorDirectory();
  }catch(error){$("accountStatus").textContent="Account service is not available yet.";currentUser=null;if(typeof loadCreatorProfile==="function")loadCreatorProfile();if(typeof loadCreatorDirectory==="function")loadCreatorDirectory()}
@@ -374,6 +389,51 @@ async function loadAdminOverview(){
  }
 }
 $("refreshAdmin").onclick=loadAdminOverview;
+async function loadCreatorRequests(){
+ const box=$("adminCreatorRequests");box.textContent="Loading requests…";
+ try{
+  const response=await fetch("/admin/creator-requests",{credentials:"same-origin"});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Unable to load requests.");
+  box.replaceChildren();
+  if(!data.requests.length){box.textContent="No pending creator requests.";return}
+  data.requests.forEach(item=>{
+   const card=document.createElement("div");card.className="feature";
+   const title=document.createElement("h4");title.textContent="@"+item.username;
+   const note=document.createElement("p");note.className="muted";note.textContent=item.note||"No application note supplied.";
+   const date=document.createElement("p");date.className="muted";date.textContent="Submitted: "+item.created_at;
+   const approve=document.createElement("button");approve.type="button";approve.textContent="Approve creator";
+   const reject=document.createElement("button");reject.type="button";reject.className="secondary";reject.textContent="Reject";
+   approve.onclick=()=>reviewCreatorRequest(item.id,"approve",approve,reject);
+   reject.onclick=()=>reviewCreatorRequest(item.id,"reject",approve,reject);
+   card.append(title,note,date,approve,reject);box.appendChild(card);
+  });
+ }catch(error){box.textContent=error.message}
+}
+async function reviewCreatorRequest(requestId,decision,approve,reject){
+ approve.disabled=true;reject.disabled=true;
+ try{
+  const response=await fetch("/admin/creator-requests",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId,decision})});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Review failed.");
+  await loadCreatorRequests();await loadAdminActivity();await loadAdminOverview();
+ }catch(error){$("adminPlatformStatus").textContent=error.message;approve.disabled=false;reject.disabled=false}
+}
+async function loadAdminActivity(){
+ const box=$("adminActivity");box.textContent="Loading activity…";
+ try{
+  const response=await fetch("/admin/activity",{credentials:"same-origin"});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Unable to load activity.");
+  box.replaceChildren();
+  if(!data.activity.length){box.textContent="No recorded platform activity yet.";return}
+  data.activity.forEach(item=>{
+   const line=document.createElement("div");line.className="feature";
+   const title=document.createElement("b");title.textContent=item.details;
+   const detail=document.createElement("p");detail.className="muted";detail.textContent=(item.actor||"Member")+" • "+(item.subject||"—")+" • "+item.created_at;
+   line.append(title,detail);box.appendChild(line);
+  });
+ }catch(error){box.textContent=error.message}
+}
+$("refreshCreatorRequests").onclick=loadCreatorRequests;
+$("refreshAdminActivity").onclick=loadAdminActivity;
 async function accountAction(path){
  const username=$("accountUsername").value.trim();
  const email=$("accountEmail").value.trim();
@@ -416,7 +476,8 @@ async function loadCreatorProfile(){
   const response=await fetch("/profile",{credentials:"same-origin"});
   const data=await response.json();
   if(!response.ok||!data.success)throw new Error(data.error||"Unable to load profile.");
-  if(!data.eligible){editor.hidden=true;note.hidden=false;note.textContent="Your account is a viewer account. Approved creator accounts can publish a public profile; ask the platform administrator about creator access.";return}
+  if(!data.eligible){editor.hidden=true;note.hidden=false;note.textContent="Your account is a viewer account. You can request creator access below.";const requestBox=$("creatorRequestBox");requestBox.hidden=false;return}
+  $("creatorRequestBox").hidden=true;
   editor.hidden=false;
   if(data.profile){
    $("creatorDisplayName").value=data.profile.display_name||"";
@@ -481,6 +542,14 @@ async function toggleCreatorFollow(username,shouldFollow,button){
   $("creatorDiscoveryStatus").textContent=shouldFollow?"You are now following @"+username+".":"You unfollowed @"+username+".";
  }catch(error){$("creatorDiscoveryStatus").textContent=error.message;button.disabled=false}
 }
+$("submitCreatorRequest").addEventListener("click",async()=>{
+ const button=$("submitCreatorRequest");button.disabled=true;$("creatorRequestStatus").textContent="Submitting…";
+ try{
+  const response=await fetch("/creator/request",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({note:$("creatorRequestNote").value})});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Unable to submit request.");
+  $("creatorRequestStatus").textContent=data.message;$("creatorRequestNote").disabled=true;button.disabled=true;
+ }catch(error){$("creatorRequestStatus").textContent=error.message;button.disabled=false}
+});
 $("saveCreatorProfile").addEventListener("click",saveCreatorProfile);
 $("refreshCreators").addEventListener("click",loadCreatorDirectory);
 loadCreatorDirectory();
