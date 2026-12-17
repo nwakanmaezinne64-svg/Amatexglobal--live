@@ -142,6 +142,10 @@ async function createGoogleSession(request, env, identity) {
     }
     await env.DB.prepare("INSERT OR IGNORE INTO oauth_identities (provider, provider_user_id, user_id) VALUES ('google', ?, ?)").bind(identity.subject, userId).run();
   }
+  const adminEmail = String(env.ADMIN_EMAIL || "").trim().toLowerCase();
+  if (adminEmail && identity.email === adminEmail) {
+    await env.DB.prepare("UPDATE users SET role = 'admin' WHERE id = ? AND email = ?").bind(userId, adminEmail).run();
+  }
   const user = await env.DB.prepare("SELECT id, username, email, role, status FROM users WHERE id = ? LIMIT 1").bind(userId).first();
   if (!user || user.status !== "active") throw new Error("This ZENVORA account is not active.");
   const rawToken = base64url(crypto.getRandomValues(new Uint8Array(32)));
@@ -398,6 +402,78 @@ export default {
         const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM creator_follows WHERE creator_id = ?").bind(creator.id).first();
         return respond({ success: true, following: request.method === "POST", followers: Number(count?.total || 0) });
       } catch (error) { return respond({ success: false, error: "Unable to update your follow right now." }, 500); }
+    }
+
+    // Creator access requests and administrator activity log.
+    if (["/creator/request", "/admin/creator-requests", "/admin/activity"].includes(url.pathname)) {
+      if (!env.DB) return respond({ success: false, error: "ZENVORA database is not connected." }, 503);
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS creator_access_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id), note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT, reviewed_by TEXT REFERENCES users(id))").run();
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id TEXT REFERENCES users(id), event_type TEXT NOT NULL, subject_user_id TEXT REFERENCES users(id), details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+      } catch (error) {
+        return respond({ success: false, error: "Creator approval storage is unavailable." }, 503);
+      }
+    }
+
+    if (url.pathname === "/creator/request" && request.method === "POST") {
+      let user;
+      try { user = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!user) return respond({ success: false, error: "Please sign in first." }, 401);
+      if (["creator", "admin"].includes(user.role)) return respond({ success: false, error: "Your account already has creator access." }, 409);
+      let body;
+      try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
+      const note = String(body.note || "").trim().slice(0, 300);
+      try {
+        const existing = await env.DB.prepare("SELECT id, status FROM creator_access_requests WHERE user_id = ?").bind(user.id).first();
+        if (existing?.status === "pending") return respond({ success: true, message: "Your creator request is already awaiting review.", status: "pending" });
+        await env.DB.prepare("INSERT INTO creator_access_requests (id, user_id, note, status, created_at, reviewed_at, reviewed_by) VALUES (?, ?, ?, 'pending', CURRENT_TIMESTAMP, NULL, NULL) ON CONFLICT(user_id) DO UPDATE SET note = excluded.note, status = 'pending', created_at = CURRENT_TIMESTAMP, reviewed_at = NULL, reviewed_by = NULL").bind(randomId(), user.id, note).run();
+        await env.DB.prepare("INSERT INTO admin_activity (actor_id, event_type, subject_user_id, details) VALUES (?, 'creator_request_submitted', ?, 'Creator access request submitted')").bind(user.id, user.id).run();
+        return respond({ success: true, message: "Creator access request submitted for administrator review.", status: "pending" }, 201);
+      } catch (error) { return respond({ success: false, error: "Unable to submit your request." }, 500); }
+    }
+
+    if (url.pathname === "/admin/creator-requests" && request.method === "GET") {
+      let admin;
+      try { admin = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!admin) return respond({ success: false, error: "Please sign in." }, 401);
+      if (admin.role !== "admin") return respond({ success: false, error: "Administrator access is required." }, 403);
+      try {
+        const rows = await env.DB.prepare("SELECT r.id, r.user_id, u.username, r.note, r.status, r.created_at FROM creator_access_requests r JOIN users u ON u.id = r.user_id WHERE r.status = 'pending' ORDER BY r.created_at ASC LIMIT 100").all();
+        return respond({ success: true, requests: rows.results || [] });
+      } catch (error) { return respond({ success: false, error: "Unable to load creator requests." }, 500); }
+    }
+
+    if (url.pathname === "/admin/creator-requests" && request.method === "POST") {
+      let admin;
+      try { admin = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!admin) return respond({ success: false, error: "Please sign in." }, 401);
+      if (admin.role !== "admin") return respond({ success: false, error: "Administrator access is required." }, 403);
+      let body;
+      try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
+      const requestId = String(body.requestId || "");
+      const decision = String(body.decision || "");
+      if (!requestId || !["approve", "reject"].includes(decision)) return respond({ success: false, error: "Choose a valid request and decision." }, 400);
+      try {
+        const requestRow = await env.DB.prepare("SELECT id, user_id FROM creator_access_requests WHERE id = ? AND status = 'pending'").bind(requestId).first();
+        if (!requestRow) return respond({ success: false, error: "That pending request was not found." }, 404);
+        if (decision === "approve") {
+          await env.DB.prepare("UPDATE users SET role = 'creator' WHERE id = ? AND role = 'viewer' AND status = 'active'").bind(requestRow.user_id).run();
+        }
+        await env.DB.prepare("UPDATE creator_access_requests SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE id = ? AND status = 'pending'").bind(decision === "approve" ? "approved" : "rejected", admin.id, requestId).run();
+        await env.DB.prepare("INSERT INTO admin_activity (actor_id, event_type, subject_user_id, details) VALUES (?, ?, ?, ?)").bind(admin.id, decision === "approve" ? "creator_request_approved" : "creator_request_rejected", requestRow.user_id, decision === "approve" ? "Creator access approved" : "Creator access request rejected").run();
+        return respond({ success: true, message: decision === "approve" ? "Creator access approved." : "Creator request rejected." });
+      } catch (error) { return respond({ success: false, error: "Unable to review this request." }, 500); }
+    }
+
+    if (url.pathname === "/admin/activity" && request.method === "GET") {
+      let admin;
+      try { admin = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!admin) return respond({ success: false, error: "Please sign in." }, 401);
+      if (admin.role !== "admin") return respond({ success: false, error: "Administrator access is required." }, 403);
+      try {
+        const rows = await env.DB.prepare("SELECT a.event_type, a.details, a.created_at, actor.username AS actor, subject.username AS subject FROM admin_activity a LEFT JOIN users actor ON actor.id = a.actor_id LEFT JOIN users subject ON subject.id = a.subject_user_id ORDER BY a.created_at DESC LIMIT 50").all();
+        return respond({ success: true, activity: rows.results || [] });
+      } catch (error) { return respond({ success: false, error: "Unable to load platform activity." }, 500); }
     }
 
     if (url.pathname === "/admin/overview" && request.method === "GET") {
