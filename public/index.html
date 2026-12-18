@@ -94,12 +94,19 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 
 <section class="panel" id="account">
 <h2>🔐 ZENVORA Account</h2>
-<p id="accountStatus" class="muted">Create an account or sign in. Creator broadcasting requires an approved creator account.</p>
+<p id="accountStatus" class="muted">Choose the type of sign-in. Administrator access is verified securely using the approved Google account.</p>
+<div class="grid" id="accountChoice">
+<div class="feature"><h3>🛡️ Administrator</h3><p class="muted">For the authorized ZENVORA administrator only.</p><button id="adminGoogleSignIn" type="button">Administrator Sign In</button></div>
+<div class="feature"><h3>👤 Viewer</h3><p class="muted">Create a regular member account or sign in as a viewer.</p><button id="showViewerAccount" class="secondary" type="button">Viewer Sign In / Create Account</button></div>
+</div>
+<div id="viewerAccountForm" hidden>
+<h3>Viewer Account</h3>
 <div class="row"><input id="accountUsername" maxlength="24" placeholder="Username (for registration)" autocomplete="username"><input id="accountEmail" type="email" maxlength="254" placeholder="Email address" autocomplete="email"></div>
 <div class="row"><input id="accountPassword" type="password" minlength="10" maxlength="128" placeholder="Password (minimum 10 characters)" autocomplete="current-password"></div>
 <div class="row"><button id="registerAccount">Create Account</button><button id="loginAccount" class="secondary">Sign In</button><button id="logoutAccount" class="secondary" hidden>Sign Out</button></div>
-<div class="row"><button id="googleSignIn" class="secondary" type="button" onclick="window.location.href='/auth/google'">Continue with Google</button></div>
-<p class="muted">Use an email address you control. Keep your password private. New accounts start as viewers; creator access must be approved by an administrator.</p>
+<div class="row"><button id="viewerGoogleSignIn" class="secondary" type="button">Continue with Google</button><button id="backAccountChoice" class="secondary" type="button">Back</button></div>
+<p class="muted">New accounts start as viewers. Creator access must be approved by an administrator. Keep passwords private.</p>
+</div>
 </section>
 
 <section class="panel" id="admin" hidden>
@@ -461,6 +468,10 @@ if (googleLoginResult) {
 }
 $("registerAccount").onclick=()=>accountAction("/register");
 $("loginAccount").onclick=()=>accountAction("/login");
+$("adminGoogleSignIn").onclick=()=>{window.location.href="/auth/google?intent=admin"};
+$("viewerGoogleSignIn").onclick=()=>{window.location.href="/auth/google?intent=viewer"};
+$("showViewerAccount").onclick=()=>{$("accountChoice").hidden=true;$("viewerAccountForm").hidden=false};
+$("backAccountChoice").onclick=()=>{$("viewerAccountForm").hidden=true;$("accountChoice").hidden=false};
 $("logoutAccount").onclick=async()=>{
  try{await fetch("/logout",{method:"POST",credentials:"same-origin"});currentUser=null;await refreshAccount();$("accountStatus").textContent="You are signed out."}
  catch(error){$("accountStatus").textContent="Unable to sign out. Please try again."}
