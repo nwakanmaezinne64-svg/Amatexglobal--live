@@ -481,6 +481,7 @@ export default {
       if (!env.DB) return respond({ success: false, error: "ZENVORA database is not connected." }, 503);
       try {
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS creator_access_requests (id TEXT PRIMARY KEY, user_id TEXT NOT NULL UNIQUE REFERENCES users(id), note TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT, reviewed_by TEXT REFERENCES users(id))").run();
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS platform_applications (id TEXT PRIMARY KEY, applicant_id TEXT NOT NULL REFERENCES users(id), category TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', admin_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT, reviewed_by TEXT REFERENCES users(id))").run();
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id TEXT REFERENCES users(id), event_type TEXT NOT NULL, subject_user_id TEXT REFERENCES users(id), details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
       } catch (error) {
         return respond({ success: false, error: "Creator approval storage is unavailable." }, 503);
