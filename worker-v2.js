@@ -89,8 +89,8 @@ function decodeBase64Url(value) {
 
 function clearOAuthCookies() {
   return [
-    "zenvora_oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=0",
-    "zenvora_oauth_nonce=; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=0"
+    "zenvora_oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0",
+    "zenvora_oauth_nonce=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"
   ];
 }
 
@@ -183,8 +183,8 @@ export default {
         prompt: "select_account"
       }).toString();
       const headers = new Headers({ "Location": googleUrl.toString() });
-      headers.append("Set-Cookie", "zenvora_oauth_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=600");
-      headers.append("Set-Cookie", "zenvora_oauth_nonce=" + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/auth/google; Max-Age=600");
+      headers.append("Set-Cookie", "zenvora_oauth_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600");
+      headers.append("Set-Cookie", "zenvora_oauth_nonce=" + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600");
       return new Response(null, { status: 302, headers });
     }
 
@@ -193,9 +193,15 @@ export default {
       const nonceCookie = getCookie(request, "zenvora_oauth_nonce");
       const code = url.searchParams.get("code");
       const state = url.searchParams.get("state");
+      const googleError = url.searchParams.get("error");
       const clearCookies = clearOAuthCookies();
-      if (!stateCookie || !nonceCookie || !state || state !== stateCookie || !code) {
-        const headers = new Headers({ "Location": "/?google_login=failed" });
+      let failureReason = "";
+      if (googleError) failureReason = "provider_" + String(googleError).replace(/[^a-z_]/gi, "").slice(0, 40);
+      else if (!stateCookie || !nonceCookie) failureReason = "oauth_cookie_missing";
+      else if (!state || state !== stateCookie) failureReason = "oauth_state_mismatch";
+      else if (!code) failureReason = "authorization_code_missing";
+      if (failureReason) {
+        const headers = new Headers({ "Location": "/?google_login=failed&reason=" + encodeURIComponent(failureReason) });
         for (const cookie of clearCookies) headers.append("Set-Cookie", cookie);
         return new Response(null, { status: 302, headers });
       }
@@ -224,7 +230,8 @@ export default {
         for (const cookie of clearCookies) headers.append("Set-Cookie", cookie);
         return new Response(null, { status: 302, headers });
       } catch (error) {
-        return new Response(null, { status: 302, headers: { "Location": "/?google_login=failed", "Set-Cookie": clearCookies } });
+        console.error("ZENVORA Google OAuth callback failed:", error && error.message ? error.message : "unknown_error");
+        return new Response(null, { status: 302, headers: { "Location": "/?google_login=failed&reason=token_exchange_or_validation", "Set-Cookie": clearCookies } });
       }
     }
 
