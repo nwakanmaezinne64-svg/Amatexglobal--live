@@ -494,7 +494,6 @@ async function loadAdminActivity(){
   });
  }catch(error){box.textContent=error.message}
 }
-$("refreshCreatorRequests").onclick=loadCreatorRequests;
 $("refreshAdminActivity").onclick=loadAdminActivity;
 async function accountAction(path){
  const username=$("accountUsername").value.trim();
