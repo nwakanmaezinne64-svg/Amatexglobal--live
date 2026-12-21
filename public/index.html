@@ -67,6 +67,7 @@ button:hover{filter:brightness(1.12)}
 button.secondary{background:#3B3157;color:#F8FAFC}
 button.gold{background:linear-gradient(120deg,#B7791F,#FBBF24);color:#241700}
 input{border-color:#59447F;background:#151326;color:#F8FAFC}
+.password-field{display:flex;gap:8px;align-items:stretch;width:100%}.password-field input{flex:1;min-width:0}.password-toggle{flex:0 0 auto;min-width:72px;margin:0}
 .stat,.gift,.feature{background:#19172A;border-color:#49366F}
 .gift:hover{border-color:#C4B5FD}
 #chatMessages,#agentMessages{background:#151326;border-color:#49366F}
@@ -102,7 +103,7 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 <div id="viewerAccountForm" hidden>
 <h3>Viewer Account</h3>
 <div class="row"><input id="accountUsername" maxlength="24" placeholder="Username (for registration)" autocomplete="username"><input id="accountEmail" type="email" maxlength="254" placeholder="Email address" autocomplete="email"></div>
-<div class="row"><input id="accountPassword" type="password" minlength="10" maxlength="128" placeholder="Password (minimum 10 characters)" autocomplete="current-password"></div>
+<div class="row"><div class="password-field"><input id="accountPassword" type="password" minlength="10" maxlength="128" placeholder="Password (minimum 10 characters)" autocomplete="current-password"><button id="toggleAccountPassword" class="secondary password-toggle" type="button" aria-label="Show password" aria-pressed="false">Show</button></div></div>
 <div class="row"><button id="registerAccount">Create Account</button><button id="loginAccount" class="secondary">Sign In</button><button id="logoutAccount" class="secondary" hidden>Sign Out</button></div>
 <div class="row"><button id="viewerGoogleSignIn" class="secondary" type="button">Continue with Google</button><button id="backAccountChoice" class="secondary" type="button">Back</button></div>
 <p class="muted">New accounts start as viewers. Creator access must be approved by an administrator. Keep passwords private.</p>
@@ -534,6 +535,7 @@ async function submitPlatformApplication(){
  finally{button.disabled=false}
 }
 $("submitApplication").onclick=submitPlatformApplication;
+$("toggleAccountPassword").onclick=()=>{const field=$("accountPassword"),button=$("toggleAccountPassword");const show=field.type==="password";field.type=show?"text":"password";button.textContent=show?"Hide":"Show";button.setAttribute("aria-label",show?"Hide password":"Show password");button.setAttribute("aria-pressed",String(show));};
 $("registerAccount").onclick=()=>accountAction("/register");
 $("loginAccount").onclick=()=>accountAction("/login");
 $("adminGoogleSignIn").onclick=()=>{window.location.href="/auth/google?intent=admin"};
