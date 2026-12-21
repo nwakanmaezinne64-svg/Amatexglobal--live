@@ -422,6 +422,7 @@ export default {
       if (!env.DB) return respond({ success: false, error: "ZENVORA database is not connected." }, 503);
       try {
         await env.DB.prepare("CREATE TABLE IF NOT EXISTS platform_applications (id TEXT PRIMARY KEY, applicant_id TEXT NOT NULL REFERENCES users(id), category TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', admin_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT, reviewed_by TEXT REFERENCES users(id))").run();
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS admin_activity (id INTEGER PRIMARY KEY AUTOINCREMENT, actor_id TEXT REFERENCES users(id), event_type TEXT NOT NULL, subject_user_id TEXT REFERENCES users(id), details TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
       } catch (error) { return respond({ success: false, error: "Approval centre storage is unavailable." }, 503); }
     }
     if (url.pathname === "/applications" && request.method === "POST") {
@@ -430,7 +431,7 @@ export default {
       if (!user) return respond({ success: false, error: "Please sign in before submitting an application." }, 401);
       let body;
       try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
-      const allowed = ["seller", "adviser", "volunteer", "hotel_owner", "business_verification", "product_listing", "withdrawal"];
+      const allowed = ["creator", "seller", "adviser", "volunteer", "hotel_owner", "business_verification", "product_listing", "withdrawal"];
       const category = String(body.category || "").trim();
       const details = String(body.details || "").trim();
       if (!allowed.includes(category)) return respond({ success: false, error: "Choose a valid application category." }, 400);
@@ -469,6 +470,7 @@ export default {
         if (!item) return respond({ success: false, error: "Pending application not found." }, 404);
         const status = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "more_info";
         await env.DB.prepare("UPDATE platform_applications SET status = ?, admin_note = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE id = ? AND status = 'pending'").bind(status, note, admin.id, id).run();
+        if (item.category === "creator" && decision === "approve") await env.DB.prepare("UPDATE users SET role = 'creator' WHERE id = ? AND role = 'viewer' AND status = 'active'").bind(item.applicant_id).run();
         await env.DB.prepare("INSERT INTO admin_activity (actor_id, event_type, subject_user_id, details) VALUES (?, ?, ?, ?)").bind(admin.id, "application_" + status, item.applicant_id, item.category + " application " + status).run();
         return respond({ success: true, status, message: "Application marked " + status + "." });
       } catch (error) { return respond({ success: false, error: "Unable to review this application." }, 500); }
