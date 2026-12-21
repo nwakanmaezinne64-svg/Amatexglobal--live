@@ -499,6 +499,7 @@ export default {
         const existing = await env.DB.prepare("SELECT id, status FROM creator_access_requests WHERE user_id = ?").bind(user.id).first();
         if (existing?.status === "pending") return respond({ success: true, message: "Your creator request is already awaiting review.", status: "pending" });
         await env.DB.prepare("INSERT INTO creator_access_requests (id, user_id, note, status, created_at, reviewed_at, reviewed_by) VALUES (?, ?, ?, 'pending', CURRENT_TIMESTAMP, NULL, NULL) ON CONFLICT(user_id) DO UPDATE SET note = excluded.note, status = 'pending', created_at = CURRENT_TIMESTAMP, reviewed_at = NULL, reviewed_by = NULL").bind(randomId(), user.id, note).run();
+        await env.DB.prepare("INSERT INTO platform_applications (id, applicant_id, category, details) VALUES (?, ?, 'creator', ?)").bind(randomId(), user.id, note || "Creator broadcasting access request").run();
         await env.DB.prepare("INSERT INTO admin_activity (actor_id, event_type, subject_user_id, details) VALUES (?, 'creator_request_submitted', ?, 'Creator access request submitted')").bind(user.id, user.id).run();
         return respond({ success: true, message: "Creator access request submitted for administrator review.", status: "pending" }, 201);
       } catch (error) { return respond({ success: false, error: "Unable to submit your request." }, 500); }
