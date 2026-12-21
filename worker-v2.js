@@ -417,6 +417,63 @@ export default {
       } catch (error) { return respond({ success: false, error: "Unable to update your follow right now." }, 500); }
     }
 
+    // Unified application submissions and administrator review queue.
+    if (["/applications", "/admin/approvals"].includes(url.pathname)) {
+      if (!env.DB) return respond({ success: false, error: "ZENVORA database is not connected." }, 503);
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS platform_applications (id TEXT PRIMARY KEY, applicant_id TEXT NOT NULL REFERENCES users(id), category TEXT NOT NULL, details TEXT NOT NULL DEFAULT '', status TEXT NOT NULL DEFAULT 'pending', admin_note TEXT NOT NULL DEFAULT '', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, reviewed_at TEXT, reviewed_by TEXT REFERENCES users(id))").run();
+      } catch (error) { return respond({ success: false, error: "Approval centre storage is unavailable." }, 503); }
+    }
+    if (url.pathname === "/applications" && request.method === "POST") {
+      let user;
+      try { user = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!user) return respond({ success: false, error: "Please sign in before submitting an application." }, 401);
+      let body;
+      try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
+      const allowed = ["seller", "adviser", "volunteer", "hotel_owner", "business_verification", "product_listing", "withdrawal"];
+      const category = String(body.category || "").trim();
+      const details = String(body.details || "").trim();
+      if (!allowed.includes(category)) return respond({ success: false, error: "Choose a valid application category." }, 400);
+      if (!details || details.length > 3000) return respond({ success: false, error: "Application details must be between 1 and 3,000 characters." }, 400);
+      try {
+        const pending = await env.DB.prepare("SELECT id FROM platform_applications WHERE applicant_id = ? AND category = ? AND status = 'pending' LIMIT 1").bind(user.id, category).first();
+        if (pending) return respond({ success: false, error: "You already have a pending application in this category." }, 409);
+        const id = randomId();
+        await env.DB.prepare("INSERT INTO platform_applications (id, applicant_id, category, details) VALUES (?, ?, ?, ?)").bind(id, user.id, category, details).run();
+        return respond({ success: true, id, status: "pending", message: "Your application has been submitted for administrator review." }, 201);
+      } catch (error) { return respond({ success: false, error: "Unable to submit your application." }, 500); }
+    }
+    if (url.pathname === "/admin/approvals" && request.method === "GET") {
+      let admin;
+      try { admin = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!admin) return respond({ success: false, error: "Please sign in." }, 401);
+      if (admin.role !== "admin") return respond({ success: false, error: "Administrator access is required." }, 403);
+      try {
+        const rows = await env.DB.prepare("SELECT a.id, a.category, a.details, a.created_at, u.username, u.email FROM platform_applications a JOIN users u ON u.id = a.applicant_id WHERE a.status = 'pending' ORDER BY a.created_at ASC LIMIT 200").all();
+        return respond({ success: true, applications: rows.results || [] });
+      } catch (error) { return respond({ success: false, error: "Unable to load approvals." }, 500); }
+    }
+    if (url.pathname === "/admin/approvals" && request.method === "POST") {
+      let admin;
+      try { admin = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!admin) return respond({ success: false, error: "Please sign in." }, 401);
+      if (admin.role !== "admin") return respond({ success: false, error: "Administrator access is required." }, 403);
+      let body;
+      try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
+      const id = String(body.id || "");
+      const decision = String(body.decision || "");
+      const note = String(body.adminNote || "").trim().slice(0, 500);
+      if (!id || !["approve", "reject", "more_info"].includes(decision)) return respond({ success: false, error: "Choose a valid application and decision." }, 400);
+      try {
+        const item = await env.DB.prepare("SELECT id, applicant_id, category FROM platform_applications WHERE id = ? AND status = 'pending'").bind(id).first();
+        if (!item) return respond({ success: false, error: "Pending application not found." }, 404);
+        const status = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "more_info";
+        await env.DB.prepare("UPDATE platform_applications SET status = ?, admin_note = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE id = ? AND status = 'pending'").bind(status, note, admin.id, id).run();
+        await env.DB.prepare("INSERT INTO admin_activity (actor_id, event_type, subject_user_id, details) VALUES (?, ?, ?, ?)").bind(admin.id, "application_" + status, item.applicant_id, item.category + " application " + status).run();
+        return respond({ success: true, status, message: "Application marked " + status + "." });
+      } catch (error) { return respond({ success: false, error: "Unable to review this application." }, 500); }
+    }
+
     // Creator access requests and administrator activity log.
     if (["/creator/request", "/admin/creator-requests", "/admin/activity"].includes(url.pathname)) {
       if (!env.DB) return respond({ success: false, error: "ZENVORA database is not connected." }, 503);
