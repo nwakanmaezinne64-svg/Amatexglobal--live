@@ -121,10 +121,12 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 <h3 style="margin-top:16px">Platform status</h3>
 <p id="adminPlatformStatus" class="muted">Loading administrator overview...</p>
 <button id="refreshAdmin" class="secondary" type="button">Refresh overview</button>
-<h3 style="margin-top:18px">Creator access requests</h3>
-<p class="muted">Review member applications before granting creator broadcasting access.</p>
-<div id="adminCreatorRequests" class="grid" aria-live="polite">Loading requests…</div>
-<button id="refreshCreatorRequests" class="secondary" type="button">Refresh requests</button>
+<h3 style="margin-top:18px">📋 Approval Centre</h3>
+<p class="muted">Review creator, seller, adviser, volunteer, hotel-owner, business-verification, product-listing and withdrawal applications. Approval records decisions; it does not release money or automatically verify documents.</p>
+<div class="grid"><div class="stat"><strong id="approvalPending">—</strong><span class="muted">Pending applications</span></div><div class="stat"><strong>7</strong><span class="muted">Additional application categories</span></div></div>
+<div id="adminApprovals" class="grid" aria-live="polite">Loading applications…</div>
+<button id="refreshApprovals" class="secondary" type="button">Refresh approvals</button>
+<p class="muted">External Wix forms must be configured to submit to this ZENVORA endpoint before their applications appear here.</p>
 <h3 style="margin-top:18px">Recent platform activity</h3>
 <p class="muted">Shows creator-request submissions and administrator decisions—not private messages or passwords.</p>
 <div id="adminActivity" class="grid" aria-live="polite">Loading activity…</div>
@@ -374,7 +376,7 @@ async function refreshAccount(){
   const isAdmin=!!currentUser&&currentUser.role==="admin";
   $("admin").hidden=!isAdmin;
   $("adminNav").hidden=!isAdmin;
-  if(isAdmin){loadAdminOverview();loadCreatorRequests();loadAdminActivity();}
+  if(isAdmin){loadAdminOverview();loadAdminApprovals();loadAdminActivity();}
   if(typeof loadCreatorProfile==="function")loadCreatorProfile();
   if(typeof loadCreatorDirectory==="function")loadCreatorDirectory();
  }catch(error){$("accountStatus").textContent="Account service is not available yet.";currentUser=null;if(typeof loadCreatorProfile==="function")loadCreatorProfile();if(typeof loadCreatorDirectory==="function")loadCreatorDirectory()}
@@ -396,6 +398,39 @@ async function loadAdminOverview(){
  }
 }
 $("refreshAdmin").onclick=loadAdminOverview;
+async function loadAdminApprovals(){
+ const box=$("adminApprovals");box.textContent="Loading applications…";
+ try{
+  const response=await fetch("/admin/approvals",{credentials:"same-origin"});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Unable to load approvals.");
+  $("approvalPending").textContent=data.applications.length;box.replaceChildren();
+  if(!data.applications.length){box.textContent="No pending applications. New submissions will appear here.";return}
+  data.applications.forEach(item=>{
+   const card=document.createElement("div");card.className="feature";
+   const title=document.createElement("h4");title.textContent=item.category.split("_").join(" ").toUpperCase();
+   const who=document.createElement("p");who.className="muted";who.textContent="@"+item.username+" • "+item.email;
+   const details=document.createElement("p");details.textContent=item.details||"No details supplied.";
+   const date=document.createElement("p");date.className="muted";date.textContent="Submitted: "+item.created_at;
+   const note=document.createElement("textarea");note.maxLength=500;note.rows=2;note.placeholder="Optional note to applicant";note.style.width="100%";
+   const actions=document.createElement("div");actions.className="row";
+   [["approve","Approve"],["reject","Reject"],["more_info","Request information"]].forEach(([decision,label])=>{
+    const button=document.createElement("button");button.type="button";button.textContent=label;
+    if(decision!=="approve")button.className="secondary";
+    button.onclick=()=>reviewPlatformApplication(item.id,decision,note.value,button);actions.appendChild(button);
+   });
+   card.append(title,who,details,date,note,actions);box.appendChild(card);
+  });
+ }catch(error){box.textContent=error.message;$("approvalPending").textContent="—"}
+}
+async function reviewPlatformApplication(id,decision,adminNote,button){
+ button.disabled=true;
+ try{
+  const response=await fetch("/admin/approvals",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({id,decision,adminNote})});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Review failed.");
+  await loadAdminApprovals();await loadAdminActivity();
+ }catch(error){$("adminPlatformStatus").textContent=error.message;button.disabled=false}
+}
+$("refreshApprovals").onclick=loadAdminApprovals;
 async function loadCreatorRequests(){
  const box=$("adminCreatorRequests");box.textContent="Loading requests…";
  try{
