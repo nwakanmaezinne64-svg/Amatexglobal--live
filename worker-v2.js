@@ -1,3 +1,5 @@
+const APP_ORIGIN = "https://amatexglobal--live.nwakanmaezinne64.workers.dev";
+
 const corsHeaders = {
   "Access-Control-Allow-Origin": "*",
   "Access-Control-Allow-Methods": "GET, POST, OPTIONS",
@@ -162,10 +164,14 @@ export default {
 
 
     if (url.pathname === "/auth/google" && request.method === "GET") {
+      if (url.origin !== APP_ORIGIN) {
+        const canonicalLogin = new URL(url.pathname + url.search, APP_ORIGIN);
+        return new Response(null, { status: 302, headers: { "Location": canonicalLogin.toString() } });
+      }
       if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return respond({ success: false, error: "Google sign-in is not configured." }, 503);
       const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
       const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
-      const redirectUri = new URL("/auth/google/callback", url.origin).toString();
+      const redirectUri = new URL("/auth/google/callback", APP_ORIGIN).toString();
       const googleUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
       googleUrl.search = new URLSearchParams({
         client_id: env.GOOGLE_CLIENT_ID,
@@ -197,7 +203,7 @@ export default {
         return new Response(null, { status: 302, headers: { "Location": "/?google_login=unavailable", "Set-Cookie": clearCookies } });
       }
       try {
-        const redirectUri = new URL("/auth/google/callback", url.origin).toString();
+        const redirectUri = new URL("/auth/google/callback", APP_ORIGIN).toString();
         const tokenResponse = await fetch("https://oauth2.googleapis.com/token", {
           method: "POST",
           headers: { "Content-Type": "application/x-www-form-urlencoded" },
