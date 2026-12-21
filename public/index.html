@@ -109,6 +109,25 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 </div>
 </section>
 
+<section class="panel" id="applications">
+<h2>📝 Platform Applications</h2>
+<p class="muted">Submit a request for seller, adviser, volunteer, hotel-owner, business verification, product listing or withdrawal review. You must be signed in. Do not include passwords, bank details or payment-card information.</p>
+<label class="muted" for="applicationCategory">Application type</label>
+<select id="applicationCategory" style="width:100%;padding:12px;border-radius:10px;margin:8px 0">
+<option value="seller">Seller application</option>
+<option value="adviser">Adviser application</option>
+<option value="volunteer">Volunteer application</option>
+<option value="hotel_owner">Hotel-owner application</option>
+<option value="business_verification">Business verification request</option>
+<option value="product_listing">Product listing request</option>
+<option value="withdrawal">Withdrawal review request</option>
+</select>
+<label class="muted" for="applicationDetails">Application details</label>
+<textarea id="applicationDetails" maxlength="3000" rows="4" placeholder="Describe your request. Do not enter sensitive financial information." style="width:100%;padding:12px;border-radius:10px;margin:8px 0"></textarea>
+<button id="submitApplication" type="button">Submit for approval</button>
+<p id="applicationStatus" class="muted" aria-live="polite">Sign in before submitting an application.</p>
+</section>
+
 <section class="panel" id="admin" hidden>
 <h2>🛡️ ZENVORA Administrator Dashboard</h2>
 <p class="muted">Private overview. Only accounts with the administrator role can load these figures.</p>
@@ -501,6 +520,20 @@ if (googleLoginResult) {
   }
  }catch(error){$("accountStatus").textContent=error.message}
 }
+async function submitPlatformApplication(){
+ const button=$("submitApplication"),status=$("applicationStatus");
+ if(!currentUser){status.textContent="Please sign in before submitting.";return}
+ const details=$("applicationDetails").value.trim();
+ if(!details){status.textContent="Please describe your application.";return}
+ button.disabled=true;status.textContent="Submitting…";
+ try{
+  const response=await fetch("/applications",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({category:$("applicationCategory").value,details})});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Unable to submit application.");
+  status.textContent=data.message;$("applicationDetails").value="";
+ }catch(error){status.textContent=error.message}
+ finally{button.disabled=false}
+}
+$("submitApplication").onclick=submitPlatformApplication;
 $("registerAccount").onclick=()=>accountAction("/register");
 $("loginAccount").onclick=()=>accountAction("/login");
 $("adminGoogleSignIn").onclick=()=>{window.location.href="/auth/google?intent=admin"};
