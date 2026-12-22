@@ -90,7 +90,8 @@ function decodeBase64Url(value) {
 function clearOAuthCookies() {
   return [
     "zenvora_oauth_state=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0",
-    "zenvora_oauth_nonce=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"
+    "zenvora_oauth_nonce=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0",
+    "zenvora_oauth_intent=; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=0"
   ];
 }
 
@@ -169,6 +170,7 @@ export default {
         return new Response(null, { status: 302, headers: { "Location": canonicalLogin.toString() } });
       }
       if (!env.GOOGLE_CLIENT_ID || !env.GOOGLE_CLIENT_SECRET) return respond({ success: false, error: "Google sign-in is not configured." }, 503);
+      const requestedIntent = url.searchParams.get("intent") === "admin" ? "admin" : "viewer";
       const state = base64url(crypto.getRandomValues(new Uint8Array(32)));
       const nonce = base64url(crypto.getRandomValues(new Uint8Array(32)));
       const redirectUri = new URL("/auth/google/callback", APP_ORIGIN).toString();
@@ -185,12 +187,14 @@ export default {
       const headers = new Headers({ "Location": googleUrl.toString() });
       headers.append("Set-Cookie", "zenvora_oauth_state=" + state + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600");
       headers.append("Set-Cookie", "zenvora_oauth_nonce=" + nonce + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600");
+      headers.append("Set-Cookie", "zenvora_oauth_intent=" + requestedIntent + "; HttpOnly; Secure; SameSite=Lax; Path=/; Max-Age=600");
       return new Response(null, { status: 302, headers });
     }
 
     if (url.pathname === "/auth/google/callback" && request.method === "GET") {
       const stateCookie = getCookie(request, "zenvora_oauth_state");
       const nonceCookie = getCookie(request, "zenvora_oauth_nonce");
+      const loginIntent = getCookie(request, "zenvora_oauth_intent") || "viewer";
       const code = url.searchParams.get("code");
       const state = url.searchParams.get("state");
       const googleError = url.searchParams.get("error");
@@ -229,6 +233,12 @@ export default {
           throw new Error("Google token exchange failed: " + providerCode);
         }
         const identity = await verifyGoogleIdToken(tokenData.id_token, env.GOOGLE_CLIENT_ID, nonceCookie);
+        const adminEmail = String(env.ADMIN_EMAIL || "").trim().toLowerCase();
+        if (loginIntent === "admin" && (!adminEmail || identity.email !== adminEmail)) {
+          const headers = new Headers({ "Location": "/?google_login=failed&reason=admin_account_required" });
+          for (const cookie of clearCookies) headers.append("Set-Cookie", cookie);
+          return new Response(null, { status: 302, headers });
+        }
         const session = await createGoogleSession(request, env, identity);
         const headers = new Headers({ "Location": "/?google_login=success" });
         headers.append("Set-Cookie", session.cookie);
