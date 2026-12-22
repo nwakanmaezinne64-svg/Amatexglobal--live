@@ -183,6 +183,29 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 </div>
 </section>
 
+
+<section class="panel" id="video-upload">
+ <h2>🎬 ZENVORA Video Uploads</h2>
+ <p class="muted">Approved creators can upload MP4, WebM or MOV videos up to 100 MB. Videos are private by default; choose public only when you're ready to share.</p>
+ <div id="videoUploadGate" class="feature">Sign in with an approved creator account to upload videos.</div>
+ <div id="videoUploadForm" hidden>
+  <label class="muted" for="videoTitle">Video title</label>
+  <input id="videoTitle" maxlength="100" placeholder="Give your video a title">
+  <label class="muted" for="videoVisibility">Who can watch?</label>
+  <select id="videoVisibility" style="width:100%;padding:12px;border-radius:10px;margin:8px 0;background:#151326;color:#fff;border:1px solid #59447F">
+   <option value="private">Private — only me and administrators</option>
+   <option value="public">Public — visible in ZENVORA video feed</option>
+  </select>
+  <label class="muted" for="videoFile">Choose video (maximum 100 MB)</label>
+  <input id="videoFile" type="file" accept="video/mp4,video/webm,video/quicktime">
+  <button id="uploadVideoButton" type="button">Upload video</button>
+  <p id="videoUploadStatus" class="muted" aria-live="polite"></p>
+ </div>
+ <h3 style="margin-top:18px">🌍 Public video feed</h3>
+ <div id="publicVideoFeed" class="grid">Loading public videos…</div>
+ <button id="refreshVideoFeed" class="secondary" type="button">Refresh videos</button>
+</section>
+
 <section class="panel" id="creator-discovery">
 <h2>🌟 Creator Discovery</h2>
 <p class="muted">Browse public profiles from approved ZENVORA creators. Sign in to follow creators. Creator profiles are visible only when the creator chooses to publish them.</p>
@@ -642,6 +665,60 @@ $("submitCreatorRequest").addEventListener("click",async()=>{
 $("saveCreatorProfile").addEventListener("click",saveCreatorProfile);
 $("refreshCreators").addEventListener("click",loadCreatorDirectory);
 loadCreatorDirectory();
+
+
+async function refreshVideoUploadAccess(){
+ const gate=$("videoUploadGate"),form=$("videoUploadForm");
+ if(!currentUser){gate.hidden=false;form.hidden=true;gate.textContent="Sign in with an approved creator account to upload videos.";return}
+ try{
+  const response=await fetch("/profile",{credentials:"same-origin"});
+  const data=await response.json();
+  const allowed=response.ok&&data.success&&data.eligible;
+  gate.hidden=!!allowed;form.hidden=!allowed;
+  gate.textContent=allowed?"":"Your account needs approved creator access before uploading.";
+ }catch(error){gate.hidden=false;form.hidden=true;gate.textContent="Unable to verify creator access. Please refresh."}
+}
+async function uploadZenvoraVideo(){
+ const file=$("videoFile").files[0],status=$("videoUploadStatus"),button=$("uploadVideoButton");
+ if(!file){status.textContent="Choose a video file first.";return}
+ if(file.size>100*1024*1024){status.textContent="This file is larger than 100 MB.";return}
+ const allowed=["video/mp4","video/webm","video/quicktime"];
+ if(!allowed.includes(file.type)){status.textContent="Choose an MP4, WebM or MOV video.";return}
+ if(!currentUser){status.textContent="Please sign in first.";return}
+ button.disabled=true;status.textContent="Uploading… please keep this page open.";
+ try{
+  const title=$("videoTitle").value.trim()||"Untitled video";
+  const visibility=$("videoVisibility").value;
+  const query=new URLSearchParams({title,visibility});
+  const response=await fetch("/videos/upload?"+query.toString(),{method:"POST",credentials:"same-origin",headers:{"Content-Type":file.type},body:file});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"Upload failed.");
+  status.textContent="Upload complete. Visibility: "+data.video.visibility+".";
+  $("videoFile").value="";$("videoTitle").value="";
+  await loadPublicVideos();
+ }catch(error){status.textContent=error.message}
+ finally{button.disabled=false}
+}
+async function loadPublicVideos(){
+ const feed=$("publicVideoFeed");feed.replaceChildren();
+ try{
+  const response=await fetch("/videos",{credentials:"same-origin"});
+  const data=await response.json();
+  if(!response.ok||!data.success)throw new Error(data.error||"Unable to load videos.");
+  if(!data.videos.length){const empty=document.createElement("p");empty.className="muted";empty.textContent="No public videos yet.";feed.appendChild(empty);return}
+  data.videos.forEach(video=>{
+   const card=document.createElement("div");card.className="feature";
+   const heading=document.createElement("h3");heading.textContent=video.title;
+   const creator=document.createElement("p");creator.className="muted";creator.textContent="By @"+video.creator;
+   const player=document.createElement("video");player.controls=true;player.preload="metadata";player.playsInline=true;player.src=video.playbackUrl;
+   card.append(heading,creator,player);feed.appendChild(card);
+  });
+ }catch(error){const message=document.createElement("p");message.className="muted error";message.textContent=error.message;feed.appendChild(message)}
+}
+$("uploadVideoButton").addEventListener("click",uploadZenvoraVideo);
+$("refreshVideoFeed").addEventListener("click",loadPublicVideos);
+refreshVideoUploadAccess();
+loadPublicVideos();
 
 function addAgentLine(name,message){
  const line=document.createElement("div");line.className="chatline";
