@@ -228,7 +228,7 @@ export default {
         const tokenData = await tokenResponse.json().catch(() => ({}));
         if (!tokenResponse.ok || !tokenData.id_token) {
           const providerCode = String(tokenData.error || "unknown").replace(/[^a-z0-9_]/gi, "").slice(0, 60);
-          const providerDetail = String(tokenData.error_description || "").replace(/[\\r\\n]/g, " ").slice(0, 160);
+          const providerDetail = String(tokenData.error_description || "").replace(/[\r\n]/g, " ").slice(0, 160);
           console.error("Google token endpoint rejected exchange:", providerCode, providerDetail);
           throw new Error("Google token exchange failed: " + providerCode);
         }
