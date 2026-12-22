@@ -221,8 +221,13 @@ export default {
             grant_type: "authorization_code"
           })
         });
-        const tokenData = await tokenResponse.json();
-        if (!tokenResponse.ok || !tokenData.id_token) throw new Error("Google token exchange failed.");
+        const tokenData = await tokenResponse.json().catch(() => ({}));
+        if (!tokenResponse.ok || !tokenData.id_token) {
+          const providerCode = String(tokenData.error || "unknown").replace(/[^a-z0-9_]/gi, "").slice(0, 60);
+          const providerDetail = String(tokenData.error_description || "").replace(/[\\r\\n]/g, " ").slice(0, 160);
+          console.error("Google token endpoint rejected exchange:", providerCode, providerDetail);
+          throw new Error("Google token exchange failed: " + providerCode);
+        }
         const identity = await verifyGoogleIdToken(tokenData.id_token, env.GOOGLE_CLIENT_ID, nonceCookie);
         const session = await createGoogleSession(request, env, identity);
         const headers = new Headers({ "Location": "/?google_login=success" });
@@ -470,7 +475,13 @@ export default {
         if (!item) return respond({ success: false, error: "Pending application not found." }, 404);
         const status = decision === "approve" ? "approved" : decision === "reject" ? "rejected" : "more_info";
         await env.DB.prepare("UPDATE platform_applications SET status = ?, admin_note = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE id = ? AND status = 'pending'").bind(status, note, admin.id, id).run();
-        if (item.category === "creator" && decision === "approve") await env.DB.prepare("UPDATE users SET role = 'creator' WHERE id = ? AND role = 'viewer' AND status = 'active'").bind(item.applicant_id).run();
+        if (item.category === "creator") {
+          if (decision === "approve") {
+            await env.DB.prepare("UPDATE users SET role = 'creator' WHERE id = ? AND role = 'viewer' AND status = 'active'").bind(item.applicant_id).run();
+          }
+          await env.DB.prepare("UPDATE creator_access_requests SET status = ?, reviewed_at = CURRENT_TIMESTAMP, reviewed_by = ? WHERE user_id = ? AND status = 'pending'")
+            .bind(status, admin.id, item.applicant_id).run();
+        }
         await env.DB.prepare("INSERT INTO admin_activity (actor_id, event_type, subject_user_id, details) VALUES (?, ?, ?, ?)").bind(admin.id, "application_" + status, item.applicant_id, item.category + " application " + status).run();
         return respond({ success: true, status, message: "Application marked " + status + "." });
       } catch (error) { return respond({ success: false, error: "Unable to review this application." }, 500); }
