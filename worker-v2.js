@@ -653,6 +653,69 @@ export default {
       }
     }
 
+
+    // ZENVORA video uploads: authenticated approved creators only; private by default.
+    if (url.pathname === "/videos/upload" && request.method === "POST") {
+      if (!env.DB || !env.ZEN_VIDEO_BUCKET) return respond({ success: false, error: "Video storage is not connected. Check DB and ZEN_VIDEO_BUCKET bindings." }, 503);
+      let user;
+      try { user = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!user || !["creator", "admin"].includes(user.role)) return respond({ success: false, error: "Sign in with an approved creator account to upload videos." }, 403);
+      const contentType = String(request.headers.get("Content-Type") || "").split(";")[0].toLowerCase();
+      const allowedTypes = ["video/mp4", "video/webm", "video/quicktime"];
+      const length = Number(request.headers.get("Content-Length") || 0);
+      const maxBytes = 100 * 1024 * 1024;
+      if (!allowedTypes.includes(contentType)) return respond({ success: false, error: "Use an MP4, WebM or MOV video file." }, 415);
+      if (!Number.isFinite(length) || length < 1 || length > maxBytes) return respond({ success: false, error: "Video must be smaller than 100 MB." }, 413);
+      const title = String(url.searchParams.get("title") || "Untitled video").trim().slice(0, 100);
+      const visibility = url.searchParams.get("visibility") === "public" ? "public" : "private";
+      const id = randomId();
+      const key = "uploads/" + user.id + "/" + id;
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL, object_key TEXT NOT NULL UNIQUE, content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, visibility TEXT NOT NULL DEFAULT 'private', status TEXT NOT NULL DEFAULT 'ready', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(owner_id) REFERENCES users(id))").run();
+        await env.ZEN_VIDEO_BUCKET.put(key, request.body, { httpMetadata: { contentType } });
+        await env.DB.prepare("INSERT INTO videos (id, owner_id, title, object_key, content_type, size_bytes, visibility) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(id, user.id, title || "Untitled video", key, contentType, length, visibility).run();
+        return respond({ success: true, video: { id, title, visibility, sizeBytes: length, playbackUrl: "/videos/" + id } }, 201);
+      } catch (error) {
+        try { await env.ZEN_VIDEO_BUCKET.delete(key); } catch (cleanupError) {}
+        console.error("ZENVORA video upload failed:", error && error.message ? error.message : "unknown_error");
+        return respond({ success: false, error: "Video upload could not be completed. Please try again." }, 500);
+      }
+    }
+
+    if (url.pathname === "/videos" && request.method === "GET") {
+      if (!env.DB) return respond({ success: false, error: "Video database is unavailable." }, 503);
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS videos (id TEXT PRIMARY KEY, owner_id TEXT NOT NULL, title TEXT NOT NULL, object_key TEXT NOT NULL UNIQUE, content_type TEXT NOT NULL, size_bytes INTEGER NOT NULL, visibility TEXT NOT NULL DEFAULT 'private', status TEXT NOT NULL DEFAULT 'ready', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, FOREIGN KEY(owner_id) REFERENCES users(id))").run();
+        const rows = await env.DB.prepare("SELECT v.id, v.title, v.content_type, v.size_bytes, v.visibility, v.created_at, u.username FROM videos v JOIN users u ON u.id = v.owner_id WHERE v.visibility = 'public' AND v.status = 'ready' ORDER BY v.created_at DESC LIMIT 50").all();
+        return respond({ success: true, videos: (rows.results || []).map(v => ({ id: v.id, title: v.title, contentType: v.content_type, sizeBytes: v.size_bytes, createdAt: v.created_at, creator: v.username, playbackUrl: "/videos/" + v.id })) });
+      } catch (error) { return respond({ success: false, error: "Unable to load public videos." }, 500); }
+    }
+
+    if (url.pathname.startsWith("/videos/") && request.method === "GET") {
+      if (!env.DB || !env.ZEN_VIDEO_BUCKET) return respond({ success: false, error: "Video storage is not connected." }, 503);
+      const id = url.pathname.slice("/videos/".length);
+      if (!/^[0-9a-f-]{36}$/i.test(id)) return respond({ success: false, error: "Video not found." }, 404);
+      try {
+        const video = await env.DB.prepare("SELECT id, owner_id, object_key, content_type, visibility FROM videos WHERE id = ? AND status = 'ready' LIMIT 1").bind(id).first();
+        if (!video) return respond({ success: false, error: "Video not found." }, 404);
+        let viewer = null;
+        try { viewer = await getSession(request, env); } catch (error) {}
+        if (video.visibility !== "public" && (!viewer || (viewer.id !== video.owner_id && viewer.role !== "admin"))) {
+          return respond({ success: false, error: "This video is private." }, 403);
+        }
+        const object = await env.ZEN_VIDEO_BUCKET.get(video.object_key);
+        if (!object) return respond({ success: false, error: "Video file is unavailable." }, 404);
+        const headers = new Headers({
+          "Content-Type": video.content_type,
+          "Content-Length": String(object.size),
+          "Cache-Control": video.visibility === "public" ? "public, max-age=3600" : "private, no-store",
+          "X-Content-Type-Options": "nosniff",
+          "Accept-Ranges": "none"
+        });
+        return new Response(object.body, { status: 200, headers });
+      } catch (error) { return respond({ success: false, error: "Unable to play this video." }, 500); }
+    }
+
     if (url.pathname === "/token" && request.method === "POST") {
       if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
         return respond({ success: false, error: "LiveKit service is not fully configured." }, 503);
