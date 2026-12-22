@@ -510,13 +510,22 @@ async function accountAction(path){
    $("accountPassword").value="";
   }else{
    $("accountPassword").value="";
-   await refreshAccount();
-const googleLoginResult = new URLSearchParams(location.search).get("google_login");
-if (googleLoginResult) {
-  $("accountStatus").textContent = googleLoginResult === "success" ? "Google sign-in successful." : "Google sign-in could not be completed. Please try again or use email sign-in.";
-  history.replaceState({}, document.title, location.pathname + location.hash);
-}
-   $("accountStatus").textContent="Welcome, "+(currentUser?.username||"member")+". You are signed in.";
+   await refreshAccount().then(()=>{
+ const params=new URLSearchParams(location.search);
+ const result=params.get("google_login");
+ const reason=params.get("reason");
+ if(result){
+  if(result==="success" && currentUser){
+   $("accountStatus").textContent="Google sign-in successful. Welcome, "+currentUser.username+".";
+  }else if(result==="success"){
+   $("accountStatus").textContent="Google returned to ZENVORA, but no active session was found. Please try again.";
+  }else{
+   $("accountStatus").textContent="Google sign-in failed"+(reason?" ("+reason+")":"")+". Check the Google OAuth settings or use email sign-in.";
+  }
+  history.replaceState({},document.title,location.pathname+location.hash);
+ }
+});
+$("accountStatus").textContent="Welcome, "+(currentUser?.username||"member")+". You are signed in.";
   }
  }catch(error){$("accountStatus").textContent=error.message}
 }
