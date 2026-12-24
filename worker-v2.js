@@ -764,6 +764,18 @@ export default {
       } catch (error) { return respond({ success: false, error: "Unable to load guest requests." }, 500); }
     }
 
+    if (url.pathname === "/live/requests/status" && request.method === "GET") {
+      let guest;
+      try { guest = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!guest) return respond({ success: false, error: "Please sign in." }, 401);
+      const id = String(url.searchParams.get("id") || "");
+      try {
+        const row = await env.DB.prepare("SELECT id, status FROM live_guest_requests WHERE id = ? AND guest_id = ? AND created_at >= datetime('now', '-10 minutes') LIMIT 1").bind(id, guest.id).first();
+        if (!row) return respond({ success: false, error: "Guest request not found or expired." }, 404);
+        return respond({ success: true, requestId: row.id, status: row.status });
+      } catch (error) { return respond({ success: false, error: "Unable to check request status." }, 500); }
+    }
+
     if (url.pathname === "/live/requests" && request.method === "PATCH") {
       let host;
       try { host = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
