@@ -166,6 +166,11 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 <button id="camera" class="secondary" disabled>Turn Camera Off</button>
 </div>
 <p class="muted">Your browser will ask for camera and microphone permission when you start broadcasting.</p>
+<div class="feature" id="hostGuestQueue" style="margin-top:14px" hidden>
+ <h3>🎤 Guest requests</h3>
+ <p class="muted">Review viewers who want to join your stage. Accept only people you are comfortable bringing on camera.</p>
+ <div id="hostGuestRequests" class="grid" aria-live="polite">No requests yet.</div>
+</div>
 </section>
 
 <section class="panel" id="watch">
@@ -173,6 +178,14 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 <p id="viewerStatus" class="muted">Connect to the live room to watch.</p>
 <div id="remoteVideos"></div>
 <button id="watchLive">Join Live</button><button id="leaveLive" class="secondary" disabled>Leave Live</button>
+<div class="feature" id="guestRequestPanel" style="margin-top:14px">
+ <h3>🙋 Request to Join the Live Stage</h3>
+ <p class="muted">Choose the host currently broadcasting. The host must approve before your camera and microphone can join.</p>
+ <div class="row"><select id="liveHostChoice" aria-label="Choose live host"><option value="">Loading live hosts…</option></select><button id="refreshLiveHosts" class="secondary" type="button">Refresh hosts</button></div>
+ <button id="requestLiveJoin" type="button" disabled>Request to Join</button>
+ <button id="joinApprovedStage" class="gold" type="button" hidden>Join Approved Stage</button>
+ <p id="guestRequestStatus" class="muted" role="status" aria-live="polite">Join the live room first, then request to join a host.</p>
+</div>
 <div class="grid" style="margin-top:12px">
 <div class="stat"><strong id="viewers">0</strong><span class="muted">Room participants</span></div>
 <div class="stat"><strong id="likes">0</strong><span class="muted">Demo likes</span></div>
@@ -364,6 +377,8 @@ input{border-color:#59447F;background:#151326;color:#F8FAFC}
 const {Room,RoomEvent,Track}=LivekitClient;
 const ROOM_NAME="amatexglobal-main-live";
 let room=null,role=null,micOn=true,cameraOn=true,likes=0,followers=0,giftPoints=0,following=false,currentUser=null;
+let guestRequestId=null,guestStatusTimer=null,hostQueueTimer=null;
+
 const $=id=>document.getElementById(id);
 const statusEl=$("status"),viewerStatus=$("viewerStatus"),localVideo=$("localVideo"),remoteVideos=$("remoteVideos");
 const startButton=$("startLive"),endButton=$("endLive"),watchButton=$("watchLive"),leaveButton=$("leaveLive"),muteButton=$("muteMic"),cameraButton=$("camera");
@@ -377,7 +392,7 @@ async function connectLive(type){
  if(type==="creator" && !currentUser){statusEl.textContent="● Please sign in before broadcasting."; $("account").scrollIntoView({behavior:"smooth"});return}
  role=type;statusEl.textContent="● REQUESTING ACCESS TOKEN...";viewerStatus.textContent="Connecting...";startButton.disabled=true;watchButton.disabled=true;
  try{
-  const response=await fetch("/token",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({room:ROOM_NAME,role:type})});
+  const response=await fetch("/token",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({room:ROOM_NAME,role:type,requestId:guestRequestId})});
   let data;try{data=await response.json()}catch{throw new Error("The token service returned an invalid response.")}
   if(!response.ok||!data.success)throw new Error(data.error||"Token request failed. HTTP "+response.status);
   if(!data.token||!data.serverUrl)throw new Error("The server did not return a valid connection token.");
@@ -387,13 +402,15 @@ async function connectLive(type){
   room.on(RoomEvent.ParticipantConnected,updateViewers);room.on(RoomEvent.ParticipantDisconnected,updateViewers);
   room.on(RoomEvent.Disconnected,()=>{statusEl.textContent="● DISCONNECTED";viewerStatus.textContent="Disconnected from live room.";resetButtons()});
   await room.connect(data.serverUrl,data.token);
-  if(type==="creator"){
-   statusEl.textContent="● CONNECTED - STARTING BROADCAST...";
+  if(type==="creator"||type==="guest"){
+   statusEl.textContent=type==="creator"?"● CONNECTED - STARTING BROADCAST...":"● JOINING APPROVED GUEST STAGE...";
    await room.localParticipant.enableCameraAndMicrophone();
    room.localParticipant.videoTrackPublications.forEach(publication=>{if(publication.track)publication.track.attach(localVideo)});
-   statusEl.textContent="● YOU ARE LIVE";viewerStatus.textContent="Creator is broadcasting.";muteButton.disabled=false;cameraButton.disabled=false;
+   statusEl.textContent=type==="creator"?"● YOU ARE LIVE":"● YOU ARE ON STAGE";viewerStatus.textContent=type==="creator"?"Creator is broadcasting.":"You joined the host-approved live stage.";muteButton.disabled=false;cameraButton.disabled=false;
   }else{statusEl.textContent="● CONNECTED TO LIVE ROOM";viewerStatus.textContent="Successfully connected to ZENVORA Live."}
   endButton.disabled=false;leaveButton.disabled=false;updateViewers();
+  if(type==="creator"){ $("hostGuestQueue").hidden=false; loadHostGuestRequests(); hostQueueTimer=setInterval(loadHostGuestRequests,5000); }
+  if(type==="viewer"){ $("requestLiveJoin").disabled=false; loadLiveHosts(); }
  }catch(error){
   statusEl.textContent="● CONNECTION FAILED: "+error.message;viewerStatus.textContent="Unable to connect. Please try again.";
   if(room){try{await room.disconnect()}catch(e){console.error(e)}room=null}
@@ -403,9 +420,90 @@ async function connectLive(type){
 async function disconnectLive(){
  if(room){try{await room.disconnect()}catch(error){console.error("Disconnect error:",error)}}
  room=null;role=null;localVideo.srcObject=null;remoteVideos.replaceChildren();micOn=true;cameraOn=true;
+ if(hostQueueTimer)clearInterval(hostQueueTimer);hostQueueTimer=null;if(guestStatusTimer)clearInterval(guestStatusTimer);guestStatusTimer=null;
  muteButton.textContent="Mute Microphone";cameraButton.textContent="Turn Camera Off";$("viewers").textContent="0";resetButtons();
- statusEl.textContent="● DISCONNECTED";viewerStatus.textContent="You have left the live room.";
+ statusEl.textContent="● DISCONNECTED";viewerStatus.textContent="You have left the live room."; $("hostGuestQueue").hidden=true;$("requestLiveJoin").disabled=true;
 }
+
+async function loadLiveHosts(){
+ const select=$("liveHostChoice");select.replaceChildren();
+ try{
+  const response=await fetch("/live/hosts",{credentials:"same-origin"});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Unable to load hosts.");
+  if(!data.hosts.length){const option=document.createElement("option");option.value="";option.textContent="No creator is broadcasting yet.";select.appendChild(option);$("requestLiveJoin").disabled=true;return}
+  data.hosts.forEach(host=>{const option=document.createElement("option");option.value=host.username;option.textContent=host.display_name+" (@"+host.username+")";select.appendChild(option)});
+  $("requestLiveJoin").disabled=role!=="viewer";
+  $("guestRequestStatus").textContent="Choose a host and send a request. The host controls approval.";
+ }catch(error){const option=document.createElement("option");option.value="";option.textContent=error.message;select.appendChild(option)}
+}
+async function requestLiveJoin(){
+ const button=$("requestLiveJoin"),hostUsername=$("liveHostChoice").value;
+ if(!currentUser){$("guestRequestStatus").textContent="Please sign in first.";return}
+ if(role!=="viewer"||!room){$("guestRequestStatus").textContent="Join Live before requesting to join the stage.";return}
+ if(!hostUsername){$("guestRequestStatus").textContent="No live host is available.";return}
+ button.disabled=true;$("guestRequestStatus").textContent="Sending request…";
+ try{
+  const response=await fetch("/live/requests",{method:"POST",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({hostUsername})});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Request failed.");
+  guestRequestId=data.requestId;$("guestRequestStatus").textContent="Request sent. Waiting for @"+hostUsername+" to approve…";
+  if(guestStatusTimer)clearInterval(guestStatusTimer);guestStatusTimer=setInterval(checkGuestRequest,4000);
+ }catch(error){$("guestRequestStatus").textContent=error.message;button.disabled=false}
+}
+async function checkGuestRequest(){
+ if(!guestRequestId)return;
+ try{
+  const response=await fetch("/live/requests/status?id="+encodeURIComponent(guestRequestId),{credentials:"same-origin"});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Unable to check request.");
+  if(data.status==="accepted"){
+   clearInterval(guestStatusTimer);guestStatusTimer=null;
+   $("guestRequestStatus").textContent="The host approved your request. You can now join the stage.";
+   $("joinApprovedStage").hidden=false;
+  }else if(data.status==="declined"){
+   clearInterval(guestStatusTimer);guestStatusTimer=null;
+   $("guestRequestStatus").textContent="The host declined this request.";
+   $("requestLiveJoin").disabled=false;
+  }else if(data.status==="expired"){
+   clearInterval(guestStatusTimer);guestStatusTimer=null;
+   $("guestRequestStatus").textContent="This request expired. You can send another.";
+   $("requestLiveJoin").disabled=false;
+  }
+ }catch(error){$("guestRequestStatus").textContent=error.message}
+}
+async function joinApprovedStage(){
+ $("joinApprovedStage").disabled=true;
+ try{await connectLive("guest");$("joinApprovedStage").hidden=true}
+ catch(error){$("guestRequestStatus").textContent=error.message;$("joinApprovedStage").disabled=false}
+}
+async function loadHostGuestRequests(){
+ if(role!=="creator")return;
+ const box=$("hostGuestRequests");
+ try{
+  const response=await fetch("/live/requests",{credentials:"same-origin"});
+  const data=await response.json();if(!response.ok||!data.success)throw new Error(data.error||"Unable to load requests.");
+  box.replaceChildren();
+  if(!data.requests.length){box.textContent="No pending guest requests.";return}
+  data.requests.forEach(item=>{
+   const card=document.createElement("div");card.className="feature";
+   const name=document.createElement("strong");name.textContent="@"+item.username;
+   const when=document.createElement("p");when.className="muted";when.textContent="Requested "+item.created_at;
+   const accept=document.createElement("button");accept.type="button";accept.textContent="Accept";
+   const decline=document.createElement("button");decline.type="button";decline.className="secondary";decline.textContent="Decline";
+   const decide=async decision=>{
+    accept.disabled=true;decline.disabled=true;
+    try{
+     const res=await fetch("/live/requests",{method:"PATCH",credentials:"same-origin",headers:{"Content-Type":"application/json"},body:JSON.stringify({requestId:item.id,decision})});
+     const result=await res.json();if(!res.ok||!result.success)throw new Error(result.error||"Unable to update request.");
+     await loadHostGuestRequests();
+    }catch(error){when.textContent=error.message;accept.disabled=false;decline.disabled=false}
+   };
+   accept.addEventListener("click",()=>decide("accept"));decline.addEventListener("click",()=>decide("decline"));
+   card.append(name,when,accept,decline);box.appendChild(card);
+  });
+ }catch(error){box.textContent=error.message}
+}
+$("refreshLiveHosts").addEventListener("click",loadLiveHosts);
+$("requestLiveJoin").addEventListener("click",requestLiveJoin);
+$("joinApprovedStage").addEventListener("click",joinApprovedStage);
 
 async function refreshAccount(){
  try{
