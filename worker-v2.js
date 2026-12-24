@@ -716,26 +716,102 @@ export default {
       } catch (error) { return respond({ success: false, error: "Unable to play this video." }, 500); }
     }
 
+    // ZENVORA live guest request queue. A creator must have requested a creator token
+    // recently; guests can publish only after that specific host approves their request.
+    if (["/live/hosts", "/live/requests"].includes(url.pathname)) {
+      if (!env.DB) return respond({ success: false, error: "ZENVORA database is not connected." }, 503);
+      try {
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS live_host_sessions (user_id TEXT PRIMARY KEY REFERENCES users(id), room TEXT NOT NULL, active_until TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+        await env.DB.prepare("CREATE TABLE IF NOT EXISTS live_guest_requests (id TEXT PRIMARY KEY, room TEXT NOT NULL, host_id TEXT NOT NULL REFERENCES users(id), guest_id TEXT NOT NULL REFERENCES users(id), status TEXT NOT NULL DEFAULT 'pending', created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP, decided_at TEXT, UNIQUE(host_id, guest_id, room, status))").run();
+      } catch (error) { return respond({ success: false, error: "Live guest request storage is unavailable." }, 503); }
+    }
+
+    if (url.pathname === "/live/hosts" && request.method === "GET") {
+      try {
+        const rows = await env.DB.prepare("SELECT u.username, COALESCE(p.display_name, u.username) AS display_name FROM live_host_sessions h JOIN users u ON u.id = h.user_id LEFT JOIN creator_profiles p ON p.user_id = u.id WHERE h.active_until > CURRENT_TIMESTAMP AND u.status = 'active' ORDER BY h.updated_at DESC LIMIT 30").all();
+        return respond({ success: true, hosts: rows.results || [] });
+      } catch (error) { return respond({ success: false, error: "Unable to load live hosts." }, 500); }
+    }
+
+    if (url.pathname === "/live/requests" && request.method === "POST") {
+      let guest;
+      try { guest = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!guest) return respond({ success: false, error: "Sign in to request to join this live." }, 401);
+      let body;
+      try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
+      const hostUsername = String(body.hostUsername || "").trim();
+      if (!/^[a-zA-Z0-9_]{3,24}$/.test(hostUsername)) return respond({ success: false, error: "Choose a valid live host." }, 400);
+      try {
+        const host = await env.DB.prepare("SELECT h.user_id, h.room FROM live_host_sessions h JOIN users u ON u.id = h.user_id WHERE u.username = ? COLLATE NOCASE AND u.role IN ('creator','admin') AND u.status = 'active' AND h.active_until > CURRENT_TIMESTAMP LIMIT 1").bind(hostUsername).first();
+        if (!host) return respond({ success: false, error: "That host is no longer live. Refresh the host list." }, 404);
+        if (host.user_id === guest.id) return respond({ success: false, error: "You are already hosting this live." }, 400);
+        const pending = await env.DB.prepare("SELECT id, status FROM live_guest_requests WHERE host_id = ? AND guest_id = ? AND room = ? AND status IN ('pending','accepted') ORDER BY created_at DESC LIMIT 1").bind(host.user_id, guest.id, host.room).first();
+        if (pending) return respond({ success: true, requestId: pending.id, status: pending.status, message: "Your request is already recorded." });
+        const id = randomId();
+        await env.DB.prepare("INSERT INTO live_guest_requests (id, room, host_id, guest_id, status) VALUES (?, ?, ?, ?, 'pending')").bind(id, host.room, host.user_id, guest.id).run();
+        return respond({ success: true, requestId: id, status: "pending", message: "Your request has been sent to the host." }, 201);
+      } catch (error) { return respond({ success: false, error: "Unable to send your request." }, 500); }
+    }
+
+    if (url.pathname === "/live/requests" && request.method === "GET") {
+      let host;
+      try { host = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!host || !["creator","admin"].includes(host.role)) return respond({ success: false, error: "Host access is required." }, 403);
+      try {
+        await env.DB.prepare("UPDATE live_host_sessions SET active_until = datetime('now', '+2 minutes'), updated_at = CURRENT_TIMESTAMP WHERE user_id = ?").bind(host.id).run();
+        const rows = await env.DB.prepare("SELECT r.id, r.status, r.created_at, u.username FROM live_guest_requests r JOIN users u ON u.id = r.guest_id WHERE r.host_id = ? AND r.status = 'pending' AND r.created_at >= datetime('now', '-5 minutes') ORDER BY r.created_at ASC LIMIT 30").bind(host.id).all();
+        return respond({ success: true, requests: rows.results || [] });
+      } catch (error) { return respond({ success: false, error: "Unable to load guest requests." }, 500); }
+    }
+
+    if (url.pathname === "/live/requests" && request.method === "PATCH") {
+      let host;
+      try { host = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
+      if (!host || !["creator","admin"].includes(host.role)) return respond({ success: false, error: "Host access is required." }, 403);
+      let body;
+      try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
+      const id = String(body.requestId || "");
+      const decision = String(body.decision || "");
+      if (!id || !["accept","decline"].includes(decision)) return respond({ success: false, error: "Choose accept or decline." }, 400);
+      try {
+        const row = await env.DB.prepare("SELECT id FROM live_guest_requests WHERE id = ? AND host_id = ? AND status = 'pending' AND created_at >= datetime('now', '-5 minutes')").bind(id, host.id).first();
+        if (!row) return respond({ success: false, error: "That request is no longer pending." }, 404);
+        const status = decision === "accept" ? "accepted" : "declined";
+        await env.DB.prepare("UPDATE live_guest_requests SET status = ?, decided_at = CURRENT_TIMESTAMP WHERE id = ? AND host_id = ? AND status = 'pending'").bind(status, id, host.id).run();
+        return respond({ success: true, status, message: decision === "accept" ? "Guest approved. They can now join the stage." : "Request declined." });
+      } catch (error) { return respond({ success: false, error: "Unable to update this request." }, 500); }
+    }
+
     if (url.pathname === "/token" && request.method === "POST") {
       if (!env.LIVEKIT_URL || !env.LIVEKIT_API_KEY || !env.LIVEKIT_API_SECRET) {
         return respond({ success: false, error: "LiveKit service is not fully configured." }, 503);
       }
       let body;
       try { body = await request.json(); } catch { return respond({ success: false, error: "Please provide valid JSON." }, 400); }
-      const requestedRole = body.role === "creator" ? "creator" : "viewer";
+      const requestedRole = ["creator","guest"].includes(body.role) ? body.role : "viewer";
       const room = String(body.room || "amatexglobal-main-live").trim();
       if (!room || room.length > 100 || !/^[a-zA-Z0-9_-]+$/.test(room)) return respond({ success: false, error: "A valid room name is required." }, 400);
       let identity;
       let canPublish = false;
+      let user = null;
+      try { user = await getSession(request, env); } catch (error) { return respond({ success: false, error: "Unable to verify your account." }, 500); }
       if (requestedRole === "creator") {
+        if (!user || !["creator", "admin"].includes(user.role)) return respond({ success: false, error: "Sign in with an approved creator account to go live." }, 403);
+        identity = "ZENVORA-" + user.username;
+        canPublish = true;
         try {
-          const user = await getSession(request, env);
-          if (!user || !["creator", "admin"].includes(user.role)) return respond({ success: false, error: "Sign in with an approved creator account to go live." }, 403);
-          identity = "ZENVORA-" + user.username;
+          await env.DB.prepare("CREATE TABLE IF NOT EXISTS live_host_sessions (user_id TEXT PRIMARY KEY REFERENCES users(id), room TEXT NOT NULL, active_until TEXT NOT NULL, updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP)").run();
+          await env.DB.prepare("INSERT INTO live_host_sessions (user_id, room, active_until, updated_at) VALUES (?, ?, datetime('now', '+2 minutes'), CURRENT_TIMESTAMP) ON CONFLICT(user_id) DO UPDATE SET room = excluded.room, active_until = excluded.active_until, updated_at = CURRENT_TIMESTAMP").bind(user.id, room).run();
+        } catch (error) { return respond({ success: false, error: "Unable to register your live host session." }, 503); }
+      } else if (requestedRole === "guest") {
+        if (!user) return respond({ success: false, error: "Sign in before joining a live stage." }, 401);
+        const requestId = String(body.requestId || "");
+        try {
+          const approved = await env.DB.prepare("SELECT id, room FROM live_guest_requests WHERE id = ? AND guest_id = ? AND status = 'accepted' AND created_at >= datetime('now', '-10 minutes') LIMIT 1").bind(requestId, user.id).first();
+          if (!approved || approved.room !== room) return respond({ success: false, error: "The host has not approved this guest request." }, 403);
+          identity = "ZENVORA-guest-" + user.username + "-" + randomId().slice(0, 8);
           canPublish = true;
-        } catch (error) {
-          return respond({ success: false, error: "Unable to verify creator access." }, 500);
-        }
+        } catch (error) { return respond({ success: false, error: "Unable to verify guest approval." }, 503); }
       } else {
         identity = "ZENVORA-viewer-" + randomId();
       }
