@@ -631,22 +631,8 @@ async function accountAction(path){
    $("accountPassword").value="";
   }else{
    $("accountPassword").value="";
-   await refreshAccount().then(()=>{
- const params=new URLSearchParams(location.search);
- const result=params.get("google_login");
- const reason=params.get("reason");
- if(result){
-  if(result==="success" && currentUser){
-   $("accountStatus").textContent="Google sign-in successful. Welcome, "+currentUser.username+".";
-  }else if(result==="success"){
-   $("accountStatus").textContent="Google returned to ZENVORA, but no active session was found. Please try again.";
-  }else{
-   $("accountStatus").textContent="Google sign-in failed"+(reason?" ("+reason+")":"")+". Check the Google OAuth settings or use email sign-in.";
-  }
-  history.replaceState({},document.title,location.pathname+location.hash);
- }
-});
-$("accountStatus").textContent="Welcome, "+(currentUser?.username||"member")+". You are signed in.";
+   await refreshAccount();
+   $("accountStatus").textContent="Welcome, "+(currentUser?.username||"member")+". You are signed in.";
   }
  }catch(error){$("accountStatus").textContent=error.message}
 }
@@ -676,7 +662,24 @@ $("logoutAccount").onclick=async()=>{
  catch(error){$("accountStatus").textContent="Unable to sign out. Please try again."}
 };
 
-refreshAccount();
+async function handleGoogleReturn(){
+ const params=new URLSearchParams(location.search);
+ const result=params.get("google_login");
+ const reason=params.get("reason");
+ if(!result)return;
+ await refreshAccount();
+ if(result==="success" && currentUser){
+  $("accountStatus").textContent="Google sign-in successful. Welcome, "+currentUser.username+".";
+ }else if(result==="success"){
+  $("accountStatus").textContent="Google returned to ZENVORA, but no active session was found. Please try again. Check that cookies are enabled.";
+ }else{
+  const safeReason=(reason||"unknown").replace(/[^a-zA-Z0-9_-]/g,"").slice(0,60);
+  $("accountStatus").textContent="Google sign-in failed ("+safeReason+"). Check the authorized Google account and OAuth configuration.";
+ }
+ history.replaceState({},document.title,location.pathname+location.hash);
+}
+
+refreshAccount().then(handleGoogleReturn);
 
 async function loadCreatorProfile(){
  const editor=$("creatorProfileEditor"),note=$("creatorSignInNote");
